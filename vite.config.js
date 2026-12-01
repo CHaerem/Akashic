@@ -67,10 +67,7 @@ export default defineConfig({
 				maximumFileSizeToCacheInBytes: 20 * 1024 * 1024, // 20MB
 				// Offline fallback
 				navigateFallback: "/index.html",
-				// DIFF-18: /bok/ is printed on paper as QR codes. Those are static redirect pages, and the
-				// SPA shell served in their place would drop the query and land on the globe instead of
-				// the day — so a returning visitor's service worker must never answer for them.
-				navigateFallbackDenylist: [/^\/api/, /^\/share-target/, /^\/bok\//],
+				navigateFallbackDenylist: [/^\/api/, /^\/share-target/],
 				runtimeCaching: [
 					// LEG-12: the R2-media rule that used to lead this list is gone with the Cloudflare
 					// Worker it cached (`akashic-media.*.workers.dev`, deleted in LEG-01). It had become
