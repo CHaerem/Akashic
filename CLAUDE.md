@@ -557,7 +557,7 @@ right: fix this file in the same commit.
 - Never delete a remote resource, rotate a key, or deploy. Those are owner tasks and are
   marked `owner: true` in the ledger. Read-only inspection is fine.
 - Renovate automerges security fixes and patch/minor updates once CI is green (shared rules in
-  `CHaerem/Homelab` `renovate/default.json`; lockfiles are refreshed Monday mornings). A long-lived branch
+  `CHaerem/renovate-config` `default.json`; lockfiles are refreshed Monday mornings). A long-lived branch
   can find `package-lock.json` moved under it — rebase rather than reverting the bot.
 
 ## Reading the estimates
