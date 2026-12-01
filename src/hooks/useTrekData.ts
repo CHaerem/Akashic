@@ -59,6 +59,12 @@ interface UseTrekDataReturn {
     extendedStats: ExtendedStats | null;
     elevationProfile: ElevationProfile | null;
     loading: boolean;
+    /**
+     * DIFF-20: the `?journey=` value when the link names no journey this visitor can see — a private
+     * journey for a signed-out visitor, or one not shared with this Apple ID. null otherwise, and
+     * null while journeys are still loading so the card never flashes before the match.
+     */
+    unmatchedJourneySlug: string | null;
 
     // Sheet state (Find My redesign)
     sheetSnapPoint: SheetSnapPoint;
@@ -139,6 +145,16 @@ export function useTrekData(): UseTrekDataReturn {
         }
     }, [loading, treks, trekDataMap, startTransition]);
 
+    // DIFF-20: a link whose journey is not among those this visitor can see. Computed rather than set in
+    // the effect above, which returns early on an empty list — and an empty list is exactly what a
+    // signed-out visitor gets when nothing is published, the case this exists for.
+    const unmatchedJourneySlug = useMemo(() => {
+        if (loading) return null;
+        const { journeySlug } = parseJourneyLink(window.location.search);
+        if (!journeySlug) return null;
+        return findJourneyForLink(treks, journeySlug) ? null : journeySlug;
+    }, [loading, treks]);
+
     // Wrap setView in startTransition for smooth camera animations
     const setView = useCallback((newView: ViewMode) => {
         startTransition(() => {
@@ -210,6 +226,7 @@ export function useTrekData(): UseTrekDataReturn {
         extendedStats,
         elevationProfile,
         loading,
+        unmatchedJourneySlug,
 
         // Sheet state (Find My redesign)
         sheetSnapPoint,

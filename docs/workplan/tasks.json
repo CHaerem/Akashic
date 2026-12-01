@@ -4224,7 +4224,7 @@
         "DIFF-18"
       ],
       "track": "DIFF",
-      "status": "TODO",
+      "status": "DONE",
       "owner": false,
       "title": "Web: a link to a journey the visitor cannot see says \"this journey is private\" instead of a bare globe",
       "done_when": "A signed-out visitor opening ?journey=<x> with no public match sees a plain card saying the journey is private, with the sign-in button and a hint to open it in the app; after sign-in the journey and the day in the URL are honoured.",
@@ -4239,7 +4239,41 @@
         "npx vitest --run",
         "npm run typecheck",
         "npm run lint"
-      ]
+      ],
+      "claim": {
+        "agent": "claude-mac1",
+        "branch": "claude/project-thread-f0ju8v",
+        "at": "2026-12-01"
+      },
+      "verification": {
+        "at": "2026-12-01T22:40:24.865Z",
+        "head": "4ced21e",
+        "ran": [
+          {
+            "command": "npx vitest --run",
+            "ok": true,
+            "ms": 2317,
+            "status": 0,
+            "signal": null
+          },
+          {
+            "command": "npm run typecheck",
+            "ok": true,
+            "ms": 1970,
+            "status": 0,
+            "signal": null
+          },
+          {
+            "command": "npm run lint",
+            "ok": true,
+            "ms": 2609,
+            "status": 0,
+            "signal": null
+          }
+        ],
+        "attested": []
+      },
+      "evidence": "useTrekData.unmatchedJourneySlug (computed, so it also fires on an empty showcase, where the selection effect returns early); PrivateJourneyNotice: signed-out -> 'This journey is private' + Sign in (AuthContext.requestSignIn opens the existing overlay) + 'open on an iPhone with Akashic'; signed-in -> 'not shared with you'. After sign-in AuthGuard reloads with the URL intact, so useTrekData opens the journey and the day as for any link. vitest 708 pass (6 new), typecheck clean, lint 0 errors / 14 warnings. Not checked in a real browser against CloudKit: signing in needs the owner's Apple ID."
     },
     {
       "id": "DIFF-21",

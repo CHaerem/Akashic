@@ -13,6 +13,7 @@ import { MapSurface } from './MapSurface';
 import { OfflineIndicator } from './OfflineIndicator';
 import { GlobeHint } from './home/GlobeHint';
 import { ShareTargetModal } from './ShareTargetModal';
+import { PrivateJourneyNotice } from './public/PrivateJourneyNotice';
 import { PhotoLightbox } from './common/PhotoLightbox';
 import { DayGallery } from './common/DayGallery';
 import { BottomSheet } from './layout/BottomSheet';
@@ -39,7 +40,8 @@ export default function AkashicApp() {
     const { getMediaUrl } = useMedia();
     const { treks, refetch: refetchJourneys } = useJourneys();
     // Signed-out visitors get the read-only public showcase — no edit affordances.
-    const { signedIn } = useAuth();
+    const { signedIn, loading: authLoading, requestSignIn } = useAuth();
+    const [privateNoticeDismissed, setPrivateNoticeDismissed] = useState(false);
     const stagingBranch = import.meta.env.VITE_STAGING_BRANCH;
     const deployTimeRaw = import.meta.env.VITE_DEPLOY_TIME;
 
@@ -82,7 +84,8 @@ export default function AkashicApp() {
         handleBackToGlobe,
         handleBackToSelection,
         handleBackToOverview,
-        handleCampSelect
+        handleCampSelect,
+        unmatchedJourneySlug
     } = useTrekData();
 
     // Day gallery state
@@ -320,6 +323,16 @@ export default function AkashicApp() {
 
             {/* Globe Hint - shown when no trek selected */}
             {!selectedTrek && view === 'globe' && <GlobeHint isMobile={isMobile} />}
+
+            {/* DIFF-20: a link (often a QR code printed in a photo book) to a journey this visitor
+                cannot see says so, instead of leaving them on an empty globe. */}
+            {unmatchedJourneySlug && !authLoading && !privateNoticeDismissed && (
+                <PrivateJourneyNotice
+                    signedIn={signedIn}
+                    onSignIn={requestSignIn}
+                    onDismiss={() => setPrivateNoticeDismissed(true)}
+                />
+            )}
 
             {/* Test Mode Overlay - shows current state for visual testing */}
             <TestModeOverlay

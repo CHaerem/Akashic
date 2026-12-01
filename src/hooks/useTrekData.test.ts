@@ -536,3 +536,22 @@ describe('journey deep link', () => {
         });
     });
 });
+
+// DIFF-20: the mocked context has no visible journeys, which is exactly a signed-out visitor holding a
+// printed link to a private one.
+describe('unmatchedJourneySlug', () => {
+    const at = (search: string) => window.history.replaceState({}, '', `/${search}`);
+
+    it('names the slug of a link no visible journey matches', () => {
+        at('?journey=mount-kenya&day=3');
+        const { result } = renderHook(() => useTrekData());
+        expect(result.current.unmatchedJourneySlug).toBe('mount-kenya');
+        at('');
+    });
+
+    it('is null without a journey link', () => {
+        at('');
+        const { result } = renderHook(() => useTrekData());
+        expect(result.current.unmatchedJourneySlug).toBeNull();
+    });
+});
