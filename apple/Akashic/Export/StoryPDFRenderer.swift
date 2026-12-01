@@ -42,19 +42,27 @@ struct StoryPDFRenderer {
         /// DIFF-19: where each day ends along that profile, in km — only camps that lie on the route
         /// (a safari lodge two hundred kilometres away has no place on a mountain's profile).
         var routeDayMarks: [(dayNumber: Int, km: Double)] = []
+        /// DIFF-22: photo captions, printed under a photograph shown alone on its page.
+        var captions: [String: String] = [:]
     }
 
     /// Loads one page's photographs on demand, at the size the format needs, from the files on disk.
     struct PhotoSource {
         let urls: [String: URL]
+        let captions: [String: String]
 
         init(photos: [Photo]) {
             var urls: [String: URL] = [:]
+            var captions: [String: String] = [:]
             for photo in photos {
                 // Prefer the original: a 400 px thumbnail is visibly soft at any print size.
                 if let url = photo.originalFileURL ?? photo.thumbnailFileURL { urls[photo.id] = url }
+                if let caption = photo.caption?.trimmingCharacters(in: .whitespacesAndNewlines), !caption.isEmpty {
+                    captions[photo.id] = caption
+                }
             }
             self.urls = urls
+            self.captions = captions
         }
 
         /// Photographs for `page`, decoded at no more than the format's 300 dpi need.
@@ -100,21 +108,31 @@ struct StoryPDFRenderer {
         let route = coordinates(journey.route.coordinates)
 
         if pages.contains(.map) {
-            resolved.routeSnapshot = await mapSnapshot(highlight: route, context: [],
+            // Each day's number where it ended, so the opening map is also the book's table of days.
+            var seen = Set<Int>()
+            let labels = journey.camps
+                .filter { BookStory.isOnRoute($0, route: journey.route.coordinates) && seen.insert($0.dayNumber).inserted }
+                .map { (coordinate: $0.clCoordinate, text: "\($0.dayNumber)") }
+            resolved.routeSnapshot = await mapSnapshot(highlight: route, context: [], labels: labels,
                                                        size: StoryPageView.routeMapSize(format),
                                                        lineWidth: 3)
         }
         for case let .dayOpening(day) in pages {
             let segment = coordinates(day.routeSegment)
+            guard let camp = journey.camps.first(where: { $0.id == day.campID }) else { continue }
             if segment.count >= 2 {
+                // Zoomed to the day's own leg, the rest of the route faint for context.
                 resolved.daySnapshots[day.campID] = await mapSnapshot(highlight: segment, context: route,
                                                                       size: StoryPageView.dayMapSize(format),
                                                                       lineWidth: 2.5)
-            } else if let camp = journey.camps.first(where: { $0.id == day.campID }) {
-                // A day with no leg (the first camp is the trailhead, or a rest day): the whole route
-                // with a pin where the day was spent, so the page still says where it happened.
-                resolved.daySnapshots[day.campID] = await mapSnapshot(highlight: [], context: route,
+            } else {
+                // No leg: the first camp is the trailhead, or the day was spent somewhere off the
+                // route (a safari after the trek). Zoom in on the place itself — close for a camp on
+                // the route, regional for one off it — rather than the whole mountain with a dot.
+                let onRoute = BookStory.isOnRoute(camp, route: journey.route.coordinates)
+                resolved.daySnapshots[day.campID] = await mapSnapshot(highlight: [], context: onRoute ? route : [],
                                                                       pin: camp.clCoordinate,
+                                                                      pinSpan: onRoute ? 0.07 : 1.6,
                                                                       size: StoryPageView.dayMapSize(format),
                                                                       lineWidth: 2.5)
             }
@@ -182,6 +200,8 @@ struct StoryPDFRenderer {
     static func mapSnapshot(highlight: [CLLocationCoordinate2D],
                             context: [CLLocationCoordinate2D],
                             pin: CLLocationCoordinate2D? = nil,
+                            pinSpan: CLLocationDegrees? = nil,
+                            labels: [(coordinate: CLLocationCoordinate2D, text: String)] = [],
                             size: CGSize,
                             lineWidth: CGFloat) async -> UIImage? {
         let framed = highlight.count >= 2 ? highlight : context + [pin].compactMap { $0 }
@@ -191,7 +211,13 @@ struct StoryPDFRenderer {
         // slightly softer map is far better than a page that says there is none.
         for scale in [BookFormat.pixelsPerPoint, 3, 2] {
             let options = MKMapSnapshotter.Options()
-            options.region = region(covering: framed, aspect: size.width / size.height)
+            if let pin, let pinSpan, highlight.count < 2 {
+                let lngSpan = pinSpan * Double(size.width / size.height) / max(cos(pin.latitude * .pi / 180), 0.01)
+                options.region = MKCoordinateRegion(center: pin, span: MKCoordinateSpan(latitudeDelta: pinSpan,
+                                                                                        longitudeDelta: lngSpan))
+            } else {
+                options.region = region(covering: framed, aspect: size.width / size.height)
+            }
             options.size = size
             options.traitCollection = UITraitCollection { traits in
                 traits.displayScale = scale
@@ -242,6 +268,20 @@ struct StoryPDFRenderer {
                     UIColor(red: 0.29, green: 0.31, blue: 0.75, alpha: 1).set()
                     dot.lineWidth = lineWidth * 0.6
                     filled ? dot.fill() : dot.stroke()
+                }
+                // Day numbers: a white disc with the number in the accent, legible over any terrain.
+                let font = UIFont.systemFont(ofSize: lineWidth * 3.2, weight: .bold)
+                for label in labels {
+                    let p = snapshot.point(for: label.coordinate)
+                    let r = lineWidth * 3
+                    let disc = UIBezierPath(ovalIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+                    UIColor.white.setFill(); disc.fill()
+                    UIColor(red: 0.29, green: 0.31, blue: 0.75, alpha: 1).setStroke()
+                    disc.lineWidth = lineWidth * 0.5; disc.stroke()
+                    let text = NSAttributedString(string: label.text, attributes: [
+                        .font: font, .foregroundColor: UIColor(red: 0.29, green: 0.31, blue: 0.75, alpha: 1)])
+                    let ts = text.size()
+                    text.draw(at: CGPoint(x: p.x - ts.width / 2, y: p.y - ts.height / 2))
                 }
             }
             guard let cg = image.cgImage,
@@ -349,6 +389,7 @@ struct StoryPDFRenderer {
         guard let photos else { return resolved }
         var copy = resolved
         copy.images.merge(photos.images(for: page, format: format)) { held, _ in held }
+        copy.captions.merge(photos.captions) { held, _ in held }
         return copy
     }
 

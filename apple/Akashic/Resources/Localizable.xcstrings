@@ -1153,13 +1153,13 @@
         }
       }
     },
-    "A PDF, and one image per page for photo-book services that build the book in their own editor. Every page carries its own map, profile, notes and photos, so the book needs no phone.": {
-      "comment": "Export sheet: footer explaining the photo book's two outputs.",
+    "A PDF, and one image per page for photo-book services that build the book in their own editor. Every day carries its own map, profile, words and photos, so the book needs no phone. Your choices are kept, so you can make it again when more photos arrive.": {
+      "comment": "Export sheet: footer explaining the photo book's two outputs and that choices are kept.",
       "localizations": {
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "En PDF, og ett bilde per side til fotoboktjenester som setter sammen boken i sitt eget verktøy. Hver side har sitt eget kart, høydeprofil, notater og bilder, så boken trenger ingen telefon."
+            "value": "En PDF, og ett bilde per side til fotoboktjenester som setter sammen boken i sitt eget verktøy. Hver dag har sitt eget kart, høydeprofil, tekst og bilder, så boken trenger ingen telefon. Valgene dine blir husket, så du kan lage boken på nytt når flere bilder kommer."
           }
         }
       }
@@ -1861,6 +1861,17 @@
         }
       }
     },
+    "Chapters": {
+      "comment": "Book choices: section header listing the book's chapters.",
+      "localizations": {
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapitler"
+          }
+        }
+      }
+    },
     "Check again": {
       "comment": "Journey list, DIFF-16: button that re-runs the cheap pre-fetch of what is waiting in iCloud.",
       "localizations": {
@@ -2002,6 +2013,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lukk dagen"
+          }
+        }
+      }
+    },
+    "Closing page": {
+      "comment": "Book choices: section header for the closing page's words.",
+      "localizations": {
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siste side"
           }
         }
       }
@@ -2379,6 +2401,17 @@
         }
       }
     },
+    "Day %lld continues this chapter": {
+      "comment": "Book choices: toggle keeping a later day inside a merged chapter. The argument is the day number.",
+      "localizations": {
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dag %lld fortsetter dette kapittelet"
+          }
+        }
+      }
+    },
     "Day %lld — %@": {
       "localizations": {
         "nb": {
@@ -2492,6 +2525,17 @@
         }
       }
     },
+    "Days %lld–%lld": {
+      "comment": "Photo book chapter: the day numbers a merged chapter covers, e.g. \"Days 2–3\".",
+      "localizations": {
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dag %lld–%lld"
+          }
+        }
+      }
+    },
     "Days (%lld)": {
       "localizations": {
         "nb": {
@@ -2508,6 +2552,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dager fra bilder"
+          }
+        }
+      }
+    },
+    "Dedication": {
+      "comment": "Book choices: free-text dedication printed on the closing page.",
+      "localizations": {
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dedikasjon"
           }
         }
       }
@@ -3115,6 +3170,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Varighet"
+          }
+        }
+      }
+    },
+    "Each chapter opens with one large photograph. Tap one to choose it; otherwise the first photograph of the day is used, which is the best one once you have accepted Curate.": {
+      "comment": "Book choices: footer explaining the chapter opening photograph.",
+      "localizations": {
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hvert kapittel åpner med ett stort bilde. Trykk på et bilde for å velge det; ellers brukes dagens første bilde, som er det beste når du har godtatt Kurater."
           }
         }
       }
@@ -3927,6 +3993,17 @@
         }
       }
     },
+    "Highlight": {
+      "comment": "Book choices: picker for the day the highlight spread is about.",
+      "localizations": {
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Høydepunkt"
+          }
+        }
+      }
+    },
     "Highlights": {
       "localizations": {
         "nb": {
@@ -4143,6 +4220,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Invitert"
+          }
+        }
+      }
+    },
+    "Join day %lld to this chapter": {
+      "comment": "Book choices: toggle merging the next day into this chapter. The argument is the day number.",
+      "localizations": {
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slå dag %lld sammen med dette kapittelet"
           }
         }
       }
@@ -4993,6 +5081,17 @@
         }
       }
     },
+    "No photographs for this chapter yet.": {
+      "comment": "Book choices: shown under a chapter that has no photographs.",
+      "localizations": {
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ingen bilder i dette kapittelet ennå."
+          }
+        }
+      }
+    },
     "No photos yet for %@.": {
       "localizations": {
         "nb": {
@@ -5817,6 +5916,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Forrige dag"
+          }
+        }
+      }
+    },
+    "Printed on the last page under a calm photograph, with the totals. Leave them empty to leave them out.": {
+      "comment": "Book choices: footer under the closing page fields.",
+      "localizations": {
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skrives på siste side under et rolig bilde, sammen med totalene. La feltene stå tomme for å utelate dem."
           }
         }
       }
@@ -7127,6 +7237,17 @@
         }
       }
     },
+    "Story": {
+      "comment": "Export sheet: opens the book's story choices (chapters, highlight, closing page).",
+      "localizations": {
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historien"
+          }
+        }
+      }
+    },
     "Suggest names": {
       "localizations": {
         "nb": {
@@ -7337,6 +7458,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Synkroniserer · sist oppdatert %@"
+          }
+        }
+      }
+    },
+    "The highlight gets one full-page photograph with no text, facing the whole journey's profile with the day marked. It is the only spread of its kind in the book.": {
+      "comment": "Book choices: footer explaining the highlight spread.",
+      "localizations": {
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Høydepunktet får ett helsidesbilde uten tekst, vendt mot høydeprofilen for hele turen med dagen markert. Det er det eneste oppslaget av sitt slag i boken."
           }
         }
       }
@@ -8302,6 +8434,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hva skjedde denne dagen?"
+          }
+        }
+      }
+    },
+    "Who was there": {
+      "comment": "Photo book closing page: label above the names of the people on the journey.",
+      "localizations": {
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Med på turen"
           }
         }
       }

@@ -4293,6 +4293,73 @@
         "OWNER: upload the square-format page JPEGs to the photo-book service and check the preview for sharpness and crop at the bleed",
         "OWNER: scan a printed (or on-screen) day QR with the iPhone camera and see the app open on that day"
       ]
+    },
+    {
+      "id": "DIFF-22",
+      "effort": 2,
+      "priority": 3,
+      "deps": [
+        "DIFF-19"
+      ],
+      "track": "DIFF",
+      "status": "DONE",
+      "owner": false,
+      "title": "The book tells a story: chapters, an opening spread, one highlight spread, a closing page, varied photo pages",
+      "done_when": "For any journey the book opens with a cover and an opening spread (whole-journey map facing three headline numbers); each chapter (default one per day, consecutive days mergeable, a day off the route its own chapter) opens with its place, one sentence and one large hero photo with the numbers small in the margin, then the day itself with a map zoomed to that day's leg; one highlight spread (the highest point, or a chosen day) puts a full-bleed photo with no text facing the journey profile with the point marked; photo pages alternate full, half and grid layouts; the book closes with a calm photo, totals, \"who was there\" and a dedication; no printed label contradicts the day badge; choices (hero per chapter, highlight day, people, dedication) persist per journey so the book regenerates cleanly when photos are added. Samples rendered in nb.",
+      "why": "OWNER (2026-12-01 22:50): \"Viktig at boken forteller en historie og er bygget opp bra.\" The DIFF-19 book is mechanically print-ready but reads as a day-by-day template: every day the same page, a uniform grid, a fixture label (\"Day 2\") that contradicts the day badge (1), and a day map that shows the whole mountain with a dot. This is the book that will be ordered for Christmas on 2026-12-10, and the family will add photos from a relative's old phone later, so it must regenerate from the same choices.",
+      "files": [
+        "apple/Akashic/Export/StoryBook.swift",
+        "apple/Akashic/Export/StoryPDFRenderer.swift",
+        "apple/Akashic/Export/StoryPageView.swift",
+        "apple/Akashic/Export/BookFormat.swift",
+        "apple/Akashic/Export/BookPageImages.swift",
+        "apple/Akashic/Export/BookStory.swift",
+        "apple/Akashic/Views/Export/JourneyExportSheet.swift",
+        "apple/Akashic/Resources/Localizable.xcstrings",
+        "apple/AkashicTests/PrintBookTests.swift",
+        "apple/AkashicTests/StoryBookTests.swift",
+        "apple/Docs/book/**",
+        "apple/Akashic/Views/Export/BookChoicesView.swift"
+      ],
+      "verify": [
+        "cd apple && xcodegen generate",
+        "cd apple && xcodebuild -project Akashic.xcodeproj -scheme Akashic -configuration Debug -destination \"platform=iOS Simulator,name=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ Pro' | head -1)\" CODE_SIGNING_ALLOWED=NO -only-testing:AkashicTests/BookStoryTests -only-testing:AkashicTests/BookFormatTests -only-testing:AkashicTests/BookQRCodeTests -only-testing:AkashicTests/PrintBookPaginationTests -only-testing:AkashicTests/PrintBookRenderingTests -only-testing:AkashicTests/BookExporterTests -only-testing:AkashicTests/StoryPaginationTests -only-testing:AkashicTests/StoryPDFRendererTests test > /tmp/diff22.log 2>&1 && grep -q \"with 0 failures\" /tmp/diff22.log && test \"$(grep -oE 'Executed [0-9]+ tests' /tmp/diff22.log | tail -1 | grep -oE '[0-9]+')\" -ge 45",
+        "test \"$(ls apple/Docs/book/nb-*.png | wc -l)\" -ge 6"
+      ],
+      "claim": {
+        "agent": "claude-mac1",
+        "branch": "claude/book-print-export",
+        "at": "2026-12-01"
+      },
+      "verification": {
+        "at": "2026-12-01T23:03:37.838Z",
+        "head": "6d0985d",
+        "ran": [
+          {
+            "command": "cd apple && xcodegen generate",
+            "ok": true,
+            "ms": 47,
+            "status": 0,
+            "signal": null
+          },
+          {
+            "command": "cd apple && xcodebuild -project Akashic.xcodeproj -scheme Akashic -configuration Debug -destination \"platform=iOS Simulator,name=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ Pro' | head -1)\" CODE_SIGNING_ALLOWED=NO -only-testing:AkashicTests/BookStoryTests -only-testing:AkashicTests/BookFormatTests -only-testing:AkashicTests/BookQRCodeTests -only-testing:AkashicTests/PrintBookPaginationTests -only-testing:AkashicTests/PrintBookRenderingTests -only-testing:AkashicTests/BookExporterTests -only-testing:AkashicTests/StoryPaginationTests -only-testing:AkashicTests/StoryPDFRendererTests test > /tmp/diff22.log 2>&1 && grep -q \"with 0 failures\" /tmp/diff22.log && test \"$(grep -oE 'Executed [0-9]+ tests' /tmp/diff22.log | tail -1 | grep -oE '[0-9]+')\" -ge 45",
+            "ok": true,
+            "ms": 8912,
+            "status": 0,
+            "signal": null
+          },
+          {
+            "command": "test \"$(ls apple/Docs/book/nb-*.png | wc -l)\" -ge 6",
+            "ok": true,
+            "ms": 12,
+            "status": 0,
+            "signal": null
+          }
+        ],
+        "attested": []
+      },
+      "evidence": "BookStory: cover -> opening spread (route map with day numbers, facing distance/highest point/days + description) -> chapters (one per day; mergedDays joins consecutive on-route days; an off-route day is always its own) each opening with one large hero photo, the place and one sentence, numbers small in the margin, then the day with its map zoomed to its leg -> exactly one highlight spread (summit by default, or a picked day) with the photo on an even page facing the profile with the point marked -> photo pages in a 3/1/4/2 rhythm -> closing page with a calm photo, dedication, who was there, totals. Real dates from trip-day labels ('Day 2' under badge 1 now prints Friday 11 October 2024). isOnRoute measures to segments (vertex-only called a camp on a sparse route off-route). BookOptions Codable, saved per journey (BookOptionsStore); stale picks fall back; photos added later flow in. BookChoicesView in the export sheet. 14 nb strings, coverage checked via .stringsdata. Full unit suite 953 tests, 0 failures; DIFF-22 gate 52 tests. Samples nb + en in apple/Docs/book/."
     }
   ]
 }

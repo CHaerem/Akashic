@@ -5,17 +5,17 @@
 
 # Akashic — work ledger
 
-154 tasks · **29 open** (3 agent-doable, 2.6 dev-days · 26 owner-only, 11.1 dev-days) · 125 done · 0 dropped
+155 tasks · **29 open** (3 agent-doable, 2.6 dev-days · 26 owner-only, 11.1 dev-days) · 126 done · 0 dropped
 
 > **`dev-days` are a human-developer estimate, not agent time.** They came from the review
 > that produced these tasks and they are the right unit for deciding whether something is
 > worth doing — they are the wrong unit for predicting how long an agent will take, and
 > summing them as "work remaining" overstates it substantially.
 >
-> Measured so far: **119 agent tasks estimated at 80.9 dev-days**.
+> Measured so far: **120 agent tasks estimated at 82.9 dev-days**.
 > Elapsed time is deliberately absent: nothing here can support it. Use `git log` for that.
 >
-> **Every large agent item is closed.** 10 of the tasks closed so far were 2 dev-days or more; nothing 2 dev-days or larger remains agent-doable, and the 2.6 remaining dev-days are all small tasks (1 at 0.5 or less). What is still genuinely large is OWNER work, which no amount of agent compression touches.
+> **Every large agent item is closed.** 11 of the tasks closed so far were 2 dev-days or more; nothing 2 dev-days or larger remains agent-doable, and the 2.6 remaining dev-days are all small tasks (1 at 0.5 or less). What is still genuinely large is OWNER work, which no amount of agent compression touches.
 
 Read [CLAUDE.md](CLAUDE.md) before touching anything. To find work:
 
@@ -126,7 +126,7 @@ node scripts/workplan.mjs next
 
 > Capability beyond what competitors offer. Order set by decision: share link, then Vision curation, then the book.
 
-4 open of 21 · 3.5 d remaining
+4 open of 22 · 3.5 d remaining
 
 | | Task | Days | Who | Deps | Finish line |
 |---|---|---|---|---|---|
@@ -151,6 +151,7 @@ node scripts/workplan.mjs next
 | `x` | `DIFF-19` **Print-ready book: trim sizes, 300 dpi from originals, PDF + one JPEG per page, optional day QR codes** | 3 | agent | `DIFF-07` `DIFF-18` | The book exports in A4 portrait, 300 x 300 mm square or A4 landscape, with optional 3 mm bleed; photos are drawn at 300 dpi for the trim size from originals fetched as needed, rendering page by page; the export yields the PDF and one sRGB JPEG per page at print size; a "Links to the journey" toggle adds a ~20 mm QR (CoreImage, no dependency) to the cover and each day opening, pointing at the DIFF-18 link, and with it off the book carries no trace of them; nb + en localised; tests cover pagination per format, QR decoding back to the exact URL, page-image count and pixel size. |
 | `x` | `DIFF-20` **Web: a link to a journey the visitor cannot see says "this journey is private" instead of a bare globe** | 0.5 | agent | `DIFF-18` | A signed-out visitor opening ?journey=<x> with no public match sees a plain card saying the journey is private, with the sign-in button and a hint to open it in the app; after sign-in the journey and the day in the URL are honoured. |
 | ` ` | `DIFF-21` **Owner: proof the printed book on paper and scan a day QR on a device** | 0.5 | owner | `DIFF-19` | A book exported from the app has been uploaded to the chosen photo-book service and looks sharp in its preview (or on a proof print), and a day QR scanned with an iPhone opens that day in the app for the owner and in the browser for a signed-out reader. |
+| `x` | `DIFF-22` **The book tells a story: chapters, an opening spread, one highlight spread, a closing page, varied photo pages** | 2 | agent | `DIFF-19` | For any journey the book opens with a cover and an opening spread (whole-journey map facing three headline numbers); each chapter (default one per day, consecutive days mergeable, a day off the route its own chapter) opens with its place, one sentence and one large hero photo with the numbers small in the margin, then the day itself with a map zoomed to that day's leg; one highlight spread (the highest point, or a chosen day) puts a full-bleed photo with no text facing the journey profile with the point marked; photo pages alternate full, half and grid layouts; the book closes with a calm photo, totals, "who was there" and a dedication; no printed label contradicts the day badge; choices (hero per chapter, highlight day, people, dedication) persist per journey so the book regenerates cleanly when photos are added. Samples rendered in nb. |
 
 ## QUALITY
 

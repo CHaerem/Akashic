@@ -15,6 +15,9 @@ struct JourneyExportSheet: View {
     @State private var includePhotos = true
 
     @State private var book = BookOptions(format: BookFormat(trim: .square300, bleed: true))
+    /// Whether `book` has been loaded from what this journey's last book saved (DIFF-22), so the
+    /// initial default is never written over the saved choices.
+    @State private var bookLoaded = false
     @State private var bookPhase: BookPhase = .idle
 
     private enum BookPhase {
@@ -121,6 +124,15 @@ struct JourneyExportSheet: View {
             // Block interactive swipe-dismiss while the archive is being built, matching the
             // disabled Done button. (finding #8.)
             .interactiveDismissDisabled(isWorking)
+            // DIFF-22: the book's choices are this journey's, kept on this device, so making the book
+            // again after more photographs arrive starts from where the family left it.
+            .task {
+                if let saved = BookOptionsStore.load(journeyID: journey.id) { book = saved }
+                bookLoaded = true
+            }
+            .onChange(of: book) { _, options in
+                if bookLoaded { BookOptionsStore.save(options, journeyID: journey.id) }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }.tint(Theme.accentText)
@@ -153,6 +165,13 @@ struct JourneyExportSheet: View {
             Toggle("Links to the journey", isOn: $book.includeLinks)
                 .disabled(isWorking)
                 .accessibilityHint("Prints a small QR code on the cover and on each day")
+            NavigationLink {
+                BookChoicesView(journey: journey, options: $book)
+                    .environmentObject(store)
+            } label: {
+                Label("Story", systemImage: "text.book.closed")
+            }
+            .disabled(isWorking)
             Picker("Photos per day", selection: $book.maxPhotosPerDay) {
                 ForEach(Self.photoCaps, id: \.self) { cap in
                     if let cap { Text("Up to \(cap)").tag(cap as Int?) } else { Text("All").tag(nil as Int?) }
@@ -204,7 +223,7 @@ struct JourneyExportSheet: View {
             Text("Photo book")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                Text("A PDF, and one image per page for photo-book services that build the book in their own editor. Every page carries its own map, profile, notes and photos, so the book needs no phone.")
+                Text("A PDF, and one image per page for photo-book services that build the book in their own editor. Every day carries its own map, profile, words and photos, so the book needs no phone. Your choices are kept, so you can make it again when more photos arrive.")
                 if book.includeLinks {
                     Text("Each code opens the journey in Akashic for people who already have it — you, and family you share it with. Nothing is published.")
                 }

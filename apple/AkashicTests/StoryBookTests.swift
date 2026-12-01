@@ -60,23 +60,25 @@ final class StoryPaginationTests: XCTestCase {
 
     // MARK: Photo distribution
 
-    /// A day with only opening-page photos must not produce an empty continuation page.
-    func testNoContinuationPageWhenEverythingFitsTheOpening() {
-        let photos = (0 ..< StoryPagination.photosOnOpeningPage).map { photo("p\($0)", order: $0) }
-        let pages = StoryPagination.pages(journey: journey(days: 1), photosByDay: [1: photos],
+    /// DIFF-22: a day whose only photograph opens its chapter needs no photo page at all.
+    func testNoPhotoPageWhenTheChapterHeroIsTheOnlyPhoto() {
+        let pages = StoryPagination.pages(journey: journey(days: 1), photosByDay: [1: [photo("p0", order: 0)]],
                                           heroPhotoID: nil, includeMap: false)
         XCTAssertFalse(pages.contains { if case .photos = $0 { return true } else { return false } })
+        XCTAssertTrue(pages.contains { if case let .chapterOpening(c) = $0 { return c.heroPhotoID == "p0" } else { return false } })
     }
 
-    func testOverflowPhotosContinueOnCappedPages() {
-        // 2 on the opening + 13 remaining = 6 + 6 + 1 across three continuation pages.
+    /// DIFF-22 replaced DIFF-07's capped grid (6 + 6 + 1) with a rhythm. Fifteen photographs on one
+    /// day: one opens the chapter, one closes the book, one is the highlight (the only day is also
+    /// the highest), and the other twelve run 3, 1, 4, 2, then the remainder.
+    func testPhotoPagesFollowTheRhythm() {
         let photos = (0 ..< 15).map { photo("p\($0)", order: $0) }
         let pages = StoryPagination.pages(journey: journey(days: 1), photosByDay: [1: photos],
                                           heroPhotoID: nil, includeMap: false)
         let counts = pages.compactMap { page -> Int? in
             if case let .photos(_, ids) = page { return ids.count } else { return nil }
         }
-        XCTAssertEqual(counts, [6, 6, 1])
+        XCTAssertEqual(counts, [3, 1, 4, 2, 2])
     }
 
     /// Every photograph handed in must appear exactly once — a book that silently drops photos is
@@ -105,8 +107,10 @@ final class StoryPaginationTests: XCTestCase {
         let photos = [photo("c", order: 2), photo("a", order: 0), photo("b", order: 1)]
         let pages = StoryPagination.pages(journey: journey(days: 1), photosByDay: [1: photos],
                                           heroPhotoID: nil, includeMap: false)
-        guard case let .dayOpening(day) = pages[1] else { return XCTFail("expected a day page") }
-        XCTAssertEqual(day.photoIDs, ["a", "b"], "sortOrder decides, so curated picks lead")
+        let chapter = pages.compactMap { page -> StoryChapter? in
+            if case let .chapterOpening(c) = page { return c } else { return nil }
+        }.first
+        XCTAssertEqual(chapter?.heroPhotoID, "a", "sortOrder decides, so the curated pick opens the chapter")
     }
 
     /// A day with no photographs still gets its page — the writing is the point, not the pictures.

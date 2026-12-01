@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// DIFF-07 — the page views the PDF renderer draws. DIFF-19 — in any `BookFormat`.
+/// DIFF-07 — the page views the PDF renderer draws. DIFF-19 — in any `BookFormat`. DIFF-22 — as a
+/// story (see `BookStory` for the order and the reasons).
 ///
 /// Every one of these takes **plain values and already-decoded `UIImage`s**. Nothing here loads,
 /// fetches or awaits, because `ImageRenderer` is synchronous and gets no run loop: an `AsyncImage`
@@ -11,10 +12,10 @@ import SwiftUI
 /// this becomes a PDF someone may put on paper and the app's dark canvas would cost them a cartridge
 /// and read as a mistake. That is a deliberate departure from `Theme`, not an oversight.
 ///
-/// ## The book stands on its own (DIFF-19)
-/// Every day page carries its own map, elevation profile, numbers, words and photographs, so a reader
-/// with no phone and no app has the whole day. The QR code, when the family chose links, is a bonus
-/// in the outer bottom corner — never the only way to see something.
+/// ## The book stands on its own
+/// Every day carries its own map, elevation profile, numbers, words and photographs, so a reader with
+/// no phone and no app has the whole day. The QR code, when the family chose links, is a bonus in the
+/// outer bottom corner — never the only way to see something.
 ///
 /// Geometry is in real points (1/72 inch) inside `format.pageSize`; photographs and backgrounds may
 /// run into the bleed, text never leaves `format.contentRect`.
@@ -45,11 +46,15 @@ struct StoryPageView: View {
         ZStack(alignment: .topLeading) {
             Self.paper
             switch page {
-            case let .cover(cover):       coverPage(cover)
-            case let .dayOpening(day):    dayPage(day)
-            case let .photos(day, ids):   photoPage(dayNumber: day, ids: ids)
-            case .map:                    mapPage
-            case let .colophon(colophon): colophonPage(colophon)
+            case let .cover(cover):              coverPage(cover)
+            case .map:                           mapPage
+            case let .overview(overview):        overviewPage(overview)
+            case let .chapterOpening(chapter):   chapterPage(chapter)
+            case let .dayOpening(day):           dayPage(day)
+            case let .photos(day, ids):          photoPage(dayNumber: day, ids: ids)
+            case let .highlightPhoto(id):        highlightPhotoPage(id)
+            case let .highlightProfile(h):       highlightProfilePage(h)
+            case let .colophon(colophon):        colophonPage(colophon)
             }
         }
         .frame(width: format.pageSize.width, height: format.pageSize.height, alignment: .topLeading)
@@ -58,19 +63,19 @@ struct StoryPageView: View {
 
     // MARK: - Layout metrics (shared with the renderer, which sizes map snapshots from them)
 
-    /// The route map on the map page.
+    /// The route map filling the opening spread's left page.
     nonisolated static func routeMapSize(_ format: BookFormat) -> CGSize {
         let c = format.contentRect
-        return CGSize(width: c.width.rounded(), height: (c.height * 0.64).rounded())
+        return CGSize(width: c.width.rounded(), height: (c.height * 0.86).rounded())
     }
 
-    /// A day's map on its opening page.
+    /// A day's map on its page.
     nonisolated static func dayMapSize(_ format: BookFormat) -> CGSize {
         let c = format.contentRect
         switch format.trim {
-        case .a4Landscape: return CGSize(width: (c.width * 0.46).rounded(), height: (c.height * 0.42).rounded())
-        case .square300:   return CGSize(width: (c.width * 0.56).rounded(), height: (c.height * 0.25).rounded())
-        case .a4Portrait:  return CGSize(width: (c.width * 0.56).rounded(), height: (c.height * 0.22).rounded())
+        case .a4Landscape: return CGSize(width: (c.width * 0.52).rounded(), height: (c.height * 0.56).rounded())
+        case .square300:   return CGSize(width: c.width.rounded(), height: (c.height * 0.4).rounded())
+        case .a4Portrait:  return CGSize(width: c.width.rounded(), height: (c.height * 0.34).rounded())
         }
     }
 
@@ -79,10 +84,11 @@ struct StoryPageView: View {
     /// the slot whatever its own aspect.
     nonisolated static func slotFraction(for page: StoryPage, format: BookFormat) -> CGFloat {
         switch page {
-        case .cover:                return 1
-        case .dayOpening:           return 0.5
-        case let .photos(_, ids):   return ids.count <= 1 ? 1 : ids.count == 2 ? 0.75 : 0.55
-        case .map, .colophon:       return 0
+        case .cover, .chapterOpening, .highlightPhoto: return 1
+        case let .photos(_, ids):  return ids.count <= 1 ? 1 : ids.count == 3 ? 0.8 : 0.6
+        case .colophon:            return 0.6
+        case .dayOpening:          return 0.5
+        case .map, .overview, .highlightProfile: return 0
         }
     }
 
@@ -92,15 +98,13 @@ struct StoryPageView: View {
     private func coverPage(_ cover: StoryCover) -> some View {
         let hero = cover.heroPhotoID.flatMap { resolved.images[$0] }
         if format.trim == .a4Landscape {
-            // Photograph on the left half, edge to edge; the title on the right.
             HStack(spacing: 0) {
                 if let hero {
                     Self.filled(hero, width: format.pageSize.width * 0.55, height: format.pageSize.height)
                 }
                 coverTitle(cover)
                     .padding(.horizontal, format.margin)
-                    .padding(.top, format.bleedInset + format.margin)
-                    .padding(.bottom, format.bleedInset + format.margin)
+                    .padding(.vertical, format.bleedInset + format.margin)
                     .padding(.trailing, format.bleedInset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
@@ -123,7 +127,25 @@ struct StoryPageView: View {
 
     private func coverTitle(_ cover: StoryCover) -> some View {
         HStack(alignment: .bottom, spacing: gap * 3) {
-            coverWords(cover)
+            VStack(alignment: .leading, spacing: 12 * format.typeScale) {
+                Text(cover.title)
+                    .font(.system(size: type(40), weight: .bold, design: .serif))
+                    .foregroundStyle(Self.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !cover.subtitle.isEmpty {
+                    Text(cover.subtitle)
+                        .font(.system(size: type(19), design: .serif))
+                        .foregroundStyle(Self.inkSoft)
+                }
+                if !cover.dateRange.isEmpty {
+                    Text(cover.dateRange)
+                        .font(.system(size: type(13), weight: .medium))
+                        .tracking(1.4)
+                        .textCase(.uppercase)
+                        .foregroundStyle(Self.accent)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let link = cover.link {
                 linkMark(link, caption: Text("Scan to open this journey in Akashic",
                                              comment: "Photo book cover: caption beside the QR code that opens the whole journey in the app."),
@@ -132,94 +154,194 @@ struct StoryPageView: View {
         }
     }
 
-    private func coverWords(_ cover: StoryCover) -> some View {
-        VStack(alignment: .leading, spacing: 12 * format.typeScale) {
-            Text(cover.title)
-                .font(.system(size: type(40), weight: .bold, design: .serif))
-                .foregroundStyle(Self.ink)
-                .fixedSize(horizontal: false, vertical: true)
-            if !cover.subtitle.isEmpty {
-                Text(cover.subtitle)
-                    .font(.system(size: type(19), design: .serif))
+    // MARK: - Opening spread
+
+    private var mapPage: some View {
+        VStack(alignment: .leading, spacing: gap * 1.5) {
+            smallCaps(Text("The route"))
+            if let snapshot = resolved.routeSnapshot {
+                let size = Self.routeMapSize(format)
+                Image(uiImage: snapshot)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
+                    .overlay(Rectangle().stroke(Self.rule, lineWidth: 0.5))
+            } else {
+                // A route with fewer than two points, or a snapshotter failure. Says so rather than
+                // printing an empty rectangle a reader would take for a broken export.
+                Text("No route was recorded for this journey.")
+                    .font(.system(size: type(12), design: .serif))
                     .foregroundStyle(Self.inkSoft)
             }
-            if !cover.dateRange.isEmpty {
-                Text(cover.dateRange)
-                    .font(.system(size: type(13), weight: .medium))
-                    .tracking(1.4)
-                    .textCase(.uppercase)
-                    .foregroundStyle(Self.accent)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    // MARK: - Day opening
-
-    @ViewBuilder
-    private func dayPage(_ day: StoryDay) -> some View {
-        let map = resolved.daySnapshots[day.campID]
-        let profile = ElevationProfileModel(coordinates: day.routeSegment).flatMap { $0.hasRelief ? $0 : nil }
-        VStack(alignment: .leading, spacing: 0) {
-            if format.trim == .a4Landscape {
-                HStack(alignment: .top, spacing: gap * 3) {
-                    VStack(alignment: .leading, spacing: gap * 2) {
-                        dayHeader(day)
-                        dayStats(day)
-                        dayWords(day)
-                        Spacer(minLength: 0)
-                    }
-                    VStack(alignment: .leading, spacing: gap) {
-                        dayMap(map)
-                        if let profile { BookElevationProfile(model: profile, typeScale: format.typeScale)
-                            .frame(height: (content.height * 0.16).rounded()) }
-                        dayPhotos(day, maxHeight: .infinity)
-                    }
-                    .frame(width: Self.dayMapSize(format).width)
-                }
-            } else {
-                VStack(alignment: .leading, spacing: gap * 1.5) {
-                    dayHeader(day)
-                    dayStats(day)
-                    if map != nil || profile != nil {
-                        HStack(alignment: .top, spacing: gap * 1.5) {
-                            dayMap(map)
-                            if let profile {
-                                BookElevationProfile(model: profile, typeScale: format.typeScale)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: Self.dayMapSize(format).height)
-                            }
-                        }
-                    }
-                    dayWords(day)
-                    Spacer(minLength: 0)
-                    // Ahead of the spacer, so the photographs take whatever height the words leave.
-                    dayPhotos(day, maxHeight: .infinity, minHeight: (content.height * 0.2).rounded())
-                        .layoutPriority(1)
-                }
-            }
-            footer(link: day.link, caption: Text("Scan to open day \(day.dayNumber) in Akashic",
-                                                 comment: "Photo book day page: caption beside the QR code that opens this day in the app. The argument is the day number."))
+            Spacer(minLength: 0)
+            footer(link: nil, caption: nil)
         }
         .frame(width: content.width, height: content.height, alignment: .topLeading)
         .offset(x: content.minX, y: content.minY)
     }
 
-    private func dayHeader(_ day: StoryDay) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12 * format.typeScale) {
-            Text("\(day.dayNumber)")
-                .font(.system(size: type(46), weight: .bold, design: .serif))
-                .foregroundStyle(Self.accent)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(day.name)
-                    .font(.system(size: type(24), weight: .semibold, design: .serif))
-                    .foregroundStyle(Self.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let date = day.dateLabel {
-                    Text(date).font(.system(size: type(12))).foregroundStyle(Self.inkSoft)
+    private func overviewPage(_ overview: StoryOverview) -> some View {
+        VStack(alignment: .leading, spacing: gap * 3) {
+            Spacer(minLength: 0)
+            ForEach(Array(overview.headline.enumerated()), id: \.offset) { _, figure in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(figure.value)
+                        .font(.system(size: type(52), weight: .semibold, design: .serif))
+                        .monospacedDigit()
+                        .foregroundStyle(Self.ink)
+                    smallCaps(Text(figure.label))
                 }
             }
+            if !overview.dateRange.isEmpty {
+                Text(overview.dateRange)
+                    .font(.system(size: type(12), weight: .medium))
+                    .tracking(1.4).textCase(.uppercase)
+                    .foregroundStyle(Self.accent)
+            }
+            if !overview.text.isEmpty {
+                Rectangle().fill(Self.rule).frame(width: content.width * 0.2, height: 1)
+                Text(overview.text)
+                    .font(.system(size: type(14), design: .serif))
+                    .lineSpacing(5 * format.typeScale)
+                    .foregroundStyle(Self.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: content.width * 0.78, alignment: .leading)
+            }
+            Spacer(minLength: 0)
+            footer(link: nil, caption: nil)
         }
+        .frame(width: content.width, height: content.height, alignment: .topLeading)
+        .offset(x: content.minX, y: content.minY)
+    }
+
+    // MARK: - Chapter opening
+
+    @ViewBuilder
+    private func chapterPage(_ chapter: StoryChapter) -> some View {
+        let hero = chapter.heroPhotoID.flatMap { resolved.images[$0] }
+        let words = VStack(alignment: .leading, spacing: gap * 1.4) {
+            (dayBadge(chapter.dayNumbers) + (chapter.dateLabel.map { Text(verbatim: "  ·  ") + Text($0) } ?? Text(verbatim: "")))
+                .font(.system(size: type(10), weight: .semibold))
+                .tracking(1.3).textCase(.uppercase)
+                .foregroundStyle(Self.accent)
+            Text(chapter.title)
+                .font(.system(size: type(32), weight: .semibold, design: .serif))
+                .foregroundStyle(Self.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            if !chapter.sentence.isEmpty {
+                Text(chapter.sentence)
+                    .font(.system(size: type(16), design: .serif).italic())
+                    .lineSpacing(4 * format.typeScale)
+                    .foregroundStyle(Self.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        VStack(alignment: .leading, spacing: 0) {
+            if let hero {
+                Self.filled(hero, width: format.pageSize.width, height: (format.pageSize.height * 0.62).rounded())
+                Spacer(minLength: format.margin * 0.5)
+                words.padding(.horizontal, format.bleedInset + format.margin)
+                Spacer(minLength: gap * 2)
+            } else {
+                // No photograph: a typographic opener, the words in the middle of the page.
+                Spacer(minLength: 0)
+                words.padding(.horizontal, format.bleedInset + format.margin)
+                Spacer(minLength: 0)
+            }
+            chapterMargin(chapter)
+                .padding(.horizontal, format.bleedInset + format.margin)
+                .padding(.bottom, format.bleedInset + format.margin)
+        }
+        .frame(width: format.pageSize.width, height: format.pageSize.height, alignment: .topLeading)
+    }
+
+    /// The chapter's numbers, small, along the foot of the page — present for whoever wants them,
+    /// no longer leading the page.
+    private func chapterMargin(_ chapter: StoryChapter) -> some View {
+        ZStack(alignment: .bottom) {
+            HStack(alignment: .bottom, spacing: 18 * format.typeScale) {
+                ForEach(Array(chapter.figures.enumerated()), id: \.offset) { _, figure in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(figure.label)
+                            .font(.system(size: type(6.5), weight: .semibold))
+                            .tracking(0.8).textCase(.uppercase)
+                            .foregroundStyle(Self.inkSoft)
+                        Text(figure.value)
+                            .font(.system(size: type(10), weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(Self.ink)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: outerIsTrailing ? .leading : .trailing)
+            if let link = chapter.link, let first = chapter.dayNumbers.first {
+                linkMark(link, caption: Text("Scan to open day \(first) in Akashic",
+                                             comment: "Photo book day page: caption beside the QR code that opens this day in the app. The argument is the day number."),
+                         trailing: outerIsTrailing)
+                    .frame(maxWidth: .infinity, alignment: outerIsTrailing ? .trailing : .leading)
+            }
+        }
+    }
+
+    private func dayBadge(_ days: [Int]) -> Text {
+        if let first = days.first, let last = days.last, first != last {
+            return Text("Days \(first)–\(last)", comment: "Photo book chapter: the day numbers a merged chapter covers, e.g. \"Days 2–3\".")
+        }
+        return Text("Day \(days.first ?? 0)")
+    }
+
+    // MARK: - The day
+
+    @ViewBuilder
+    private func dayPage(_ day: StoryDay) -> some View {
+        let map = resolved.daySnapshots[day.campID]
+        let profile = ElevationProfileModel(coordinates: day.routeSegment).flatMap { $0.hasRelief ? $0 : nil }
+        let notes = day.notesContinueChapter ? StoryFormatting.afterFirstSentence(day.notes) : day.notes
+        VStack(alignment: .leading, spacing: gap * 1.5) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(day.name)
+                    .font(.system(size: type(20), weight: .semibold, design: .serif))
+                    .foregroundStyle(Self.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: gap)
+                (Text("Day \(day.dayNumber)") + (day.dateLabel.map { Text(verbatim: "  ·  ") + Text($0) } ?? Text(verbatim: "")))
+                    .font(.system(size: type(8.5), weight: .semibold))
+                    .tracking(1.1).textCase(.uppercase)
+                    .foregroundStyle(Self.accent)
+            }
+            if format.trim == .a4Landscape {
+                HStack(alignment: .top, spacing: gap * 3) {
+                    VStack(alignment: .leading, spacing: gap) {
+                        dayMap(map)
+                        if let profile {
+                            BookElevationProfile(model: profile, typeScale: format.typeScale)
+                                .frame(height: (content.height * 0.2).rounded())
+                        }
+                    }
+                    .frame(width: Self.dayMapSize(format).width)
+                    VStack(alignment: .leading, spacing: gap * 2) {
+                        dayStats(day)
+                        dayWords(notes: notes, highlights: day.highlights)
+                        Spacer(minLength: 0)
+                    }
+                }
+            } else {
+                dayMap(map)
+                if let profile {
+                    BookElevationProfile(model: profile, typeScale: format.typeScale)
+                        .frame(height: (content.height * 0.14).rounded())
+                }
+                dayStats(day)
+                dayWords(notes: notes, highlights: day.highlights)
+            }
+            Spacer(minLength: 0)
+            footer(link: day.link, caption: Text("Scan to open day \(day.dayNumber) in Akashic",
+                                                 comment: "Photo book day page: caption beside the QR code that opens this day in the app. The argument is the day number."))
+        }
+        .frame(width: content.width, height: content.height, alignment: .topLeading)
+        .offset(x: content.minX, y: content.minY)
     }
 
     @ViewBuilder
@@ -230,11 +352,11 @@ struct StoryPageView: View {
                     ForEach(Array(day.stats.enumerated()), id: \.offset) { _, stat in
                         VStack(alignment: .leading, spacing: 1) {
                             Text(stat.label)
-                                .font(.system(size: type(8), weight: .semibold))
+                                .font(.system(size: type(7), weight: .semibold))
                                 .tracking(0.9).textCase(.uppercase)
                                 .foregroundStyle(Self.inkSoft)
                             Text(stat.value)
-                                .font(.system(size: type(15), weight: .medium))
+                                .font(.system(size: type(12), weight: .medium))
                                 .monospacedDigit()
                                 .foregroundStyle(Self.ink)
                         }
@@ -246,20 +368,20 @@ struct StoryPageView: View {
     }
 
     /// The family's own words. They are the point of the book, so they get the most readable face on
-    /// the page and are never truncated — photographs give way to them, not the other way round.
+    /// the page and are never truncated.
     @ViewBuilder
-    private func dayWords(_ day: StoryDay) -> some View {
-        if !day.notes.isEmpty {
-            Text(day.notes)
+    private func dayWords(notes: String, highlights: [String]) -> some View {
+        if !notes.isEmpty {
+            Text(notes)
                 .font(.system(size: type(13), design: .serif))
                 .lineSpacing(4 * format.typeScale)
                 .foregroundStyle(Self.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .layoutPriority(2)
         }
-        if !day.highlights.isEmpty {
+        if !highlights.isEmpty {
             VStack(alignment: .leading, spacing: 4 * format.typeScale) {
-                ForEach(Array(day.highlights.enumerated()), id: \.offset) { _, highlight in
+                ForEach(Array(highlights.enumerated()), id: \.offset) { _, highlight in
                     HStack(alignment: .top, spacing: 6) {
                         Text("—").foregroundStyle(Self.accent)
                         Text(highlight)
@@ -286,84 +408,108 @@ struct StoryPageView: View {
         }
     }
 
-    @ViewBuilder
-    private func dayPhotos(_ day: StoryDay, maxHeight: CGFloat, minHeight: CGFloat = 0) -> some View {
-        let images = day.photoIDs.compactMap { resolved.images[$0] }
-        if !images.isEmpty {
+    // MARK: - Photo pages
+
+    /// One to four photographs. The layout follows the count, and pagination varies the count:
+    /// one photograph is shown whole, at its own shape, with its caption; two share the page; three
+    /// are a feature over a pair; four a grid.
+    private func photoPage(dayNumber: Int, ids: [String]) -> some View {
+        let photos = ids.compactMap { id in resolved.images[id].map { (id: id, image: $0) } }
+        return VStack(alignment: .leading, spacing: gap) {
+            smallCaps(Text("Day \(dayNumber)"))
             GeometryReader { geo in
-                let width = (geo.size.width - gap * CGFloat(images.count - 1)) / CGFloat(images.count)
+                photoLayout(photos.map(\.image), in: geo.size)
+            }
+            if photos.count == 1, let caption = resolved.captions[photos[0].id], !caption.isEmpty {
+                Text(caption)
+                    .font(.system(size: type(10), design: .serif).italic())
+                    .foregroundStyle(Self.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            footer(link: nil, caption: nil)
+        }
+        .frame(width: content.width, height: content.height, alignment: .topLeading)
+        .offset(x: content.minX, y: content.minY)
+    }
+
+    @ViewBuilder
+    private func photoLayout(_ images: [UIImage], in size: CGSize) -> some View {
+        let wide = size.width > size.height * 1.15
+        switch images.count {
+        case 0:
+            EmptyView()
+        case 1:
+            Image(uiImage: images[0])
+                .resizable().interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: size.width, height: size.height)
+        case 2:
+            if wide {
                 HStack(spacing: gap) {
-                    ForEach(Array(images.enumerated()), id: \.offset) { _, image in
-                        Self.filled(image, width: width, height: geo.size.height)
+                    ForEach(0 ..< 2, id: \.self) { i in
+                        Self.filled(images[i], width: (size.width - gap) / 2, height: size.height)
+                    }
+                }
+            } else {
+                VStack(spacing: gap) {
+                    ForEach(0 ..< 2, id: \.self) { i in
+                        Self.filled(images[i], width: size.width, height: (size.height - gap) / 2)
                     }
                 }
             }
-            .frame(minHeight: minHeight, maxHeight: maxHeight)
-        }
-    }
-
-    // MARK: - Photo page
-
-    private func photoPage(dayNumber: Int, ids: [String]) -> some View {
-        let images = ids.compactMap { resolved.images[$0] }
-        let columns = format.photoColumns(for: images.count)
-        let rows = stride(from: 0, to: images.count, by: max(columns, 1)).map {
-            Array(images[$0 ..< min($0 + columns, images.count)])
-        }
-        return VStack(alignment: .leading, spacing: gap) {
-            Text("Day \(dayNumber)")
-                .font(.system(size: type(9), weight: .semibold))
-                .tracking(1.1).textCase(.uppercase)
-                .foregroundStyle(Self.inkSoft)
-            // Row-based rather than a fixed grid: a short last row spreads across the page instead of
-            // leaving a hole that makes the book look assembled by accident.
-            GeometryReader { geo in
-                let rowHeight = (geo.size.height - gap * CGFloat(max(rows.count - 1, 0)))
-                    / CGFloat(max(rows.count, 1))
-                VStack(spacing: gap) {
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                        let width = (geo.size.width - gap * CGFloat(row.count - 1)) / CGFloat(row.count)
-                        HStack(spacing: gap) {
-                            ForEach(Array(row.enumerated()), id: \.offset) { _, image in
-                                Self.filled(image, width: width, height: rowHeight)
-                            }
+        case 3:
+            VStack(spacing: gap) {
+                Self.filled(images[0], width: size.width, height: (size.height - gap) * 0.62)
+                HStack(spacing: gap) {
+                    ForEach(1 ..< 3, id: \.self) { i in
+                        Self.filled(images[i], width: (size.width - gap) / 2, height: (size.height - gap) * 0.38)
+                    }
+                }
+            }
+        default:
+            let columns = 2
+            let rows = Int((Double(images.count) / Double(columns)).rounded(.up))
+            let cellW = (size.width - gap * CGFloat(columns - 1)) / CGFloat(columns)
+            let cellH = (size.height - gap * CGFloat(rows - 1)) / CGFloat(rows)
+            VStack(spacing: gap) {
+                ForEach(0 ..< rows, id: \.self) { row in
+                    HStack(spacing: gap) {
+                        ForEach(row * columns ..< min(row * columns + columns, images.count), id: \.self) { i in
+                            Self.filled(images[i], width: cellW, height: cellH)
                         }
                     }
                 }
             }
-            footer(link: nil, caption: nil)
         }
-        .frame(width: content.width, height: content.height, alignment: .topLeading)
-        .offset(x: content.minX, y: content.minY)
     }
 
-    // MARK: - Map
+    // MARK: - Highlight spread
 
-    private var mapPage: some View {
+    /// Edge to edge, into the bleed, and nothing else: no number, no caption. The one page of its
+    /// kind in the book.
+    @ViewBuilder
+    private func highlightPhotoPage(_ id: String) -> some View {
+        if let image = resolved.images[id] {
+            Self.filled(image, width: format.pageSize.width, height: format.pageSize.height)
+        }
+    }
+
+    private func highlightProfilePage(_ highlight: StoryHighlight) -> some View {
         VStack(alignment: .leading, spacing: gap * 1.5) {
-            Text("The route")
-                .font(.system(size: type(9), weight: .semibold))
-                .tracking(1.1).textCase(.uppercase)
-                .foregroundStyle(Self.inkSoft)
-            if let snapshot = resolved.routeSnapshot {
-                let size = Self.routeMapSize(format)
-                Image(uiImage: snapshot)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: size.width, height: size.height)
-                    .clipped()
-                    .overlay(Rectangle().stroke(Self.rule, lineWidth: 0.5))
-            } else {
-                // A route with fewer than two points, or a snapshotter failure. Says so rather than
-                // printing an empty rectangle a reader would take for a broken export.
-                Text("No route was recorded for this journey.")
-                    .font(.system(size: type(12), design: .serif))
-                    .foregroundStyle(Self.inkSoft)
-            }
+            Spacer(minLength: 0)
+            Text(highlight.title)
+                .font(.system(size: type(30), weight: .semibold, design: .serif))
+                .foregroundStyle(Self.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            (Text("Day \(highlight.dayNumber)") + (highlight.caption.isEmpty ? Text(verbatim: "") : Text(verbatim: "  ·  ") + Text(highlight.caption)))
+                .font(.system(size: type(10), weight: .semibold))
+                .tracking(1.3).textCase(.uppercase)
+                .foregroundStyle(Self.accent)
             if let profile = resolved.routeProfile {
                 BookElevationProfile(model: profile, typeScale: format.typeScale,
-                                     dayMarks: resolved.routeDayMarks)
-                    .frame(height: (content.height * 0.2).rounded())
+                                     dayMarks: resolved.routeDayMarks, highlightKm: highlight.km)
+                    .frame(height: (content.height * 0.42).rounded())
+                    .padding(.top, gap * 2)
             }
             Spacer(minLength: 0)
             footer(link: nil, caption: nil)
@@ -372,41 +518,61 @@ struct StoryPageView: View {
         .offset(x: content.minX, y: content.minY)
     }
 
-    // MARK: - Colophon
+    // MARK: - Closing page
 
     private func colophonPage(_ colophon: StoryColophon) -> some View {
-        VStack(alignment: .leading, spacing: 18 * format.typeScale) {
-            Spacer(minLength: 0)
-            ForEach(Array(colophon.totals.enumerated()), id: \.offset) { _, total in
-                HStack {
-                    Text(total.label)
-                        .font(.system(size: type(10), weight: .semibold))
-                        .tracking(1.0).textCase(.uppercase)
-                        .foregroundStyle(Self.inkSoft)
-                    Spacer()
-                    Text(total.value)
-                        .font(.system(size: type(17), weight: .medium, design: .serif))
-                        .monospacedDigit()
-                        .foregroundStyle(Self.ink)
-                }
-                Rectangle().fill(Self.rule).frame(height: 1)
+        let photo = colophon.photoID.flatMap { resolved.images[$0] }
+        return VStack(alignment: .center, spacing: gap * 2) {
+            if let photo {
+                Self.filled(photo, width: content.width, height: (content.height * 0.46).rounded())
+                    .padding(.bottom, gap)
+            } else {
+                Spacer(minLength: 0)
             }
+            if !colophon.dedication.isEmpty {
+                Text(colophon.dedication)
+                    .font(.system(size: type(15), design: .serif).italic())
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Self.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: content.width * 0.8)
+            }
+            if !colophon.people.isEmpty {
+                VStack(spacing: 3) {
+                    smallCaps(Text("Who was there", comment: "Photo book closing page: label above the names of the people on the journey."))
+                    Text(colophon.people)
+                        .font(.system(size: type(13), design: .serif))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(Self.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack(spacing: 28 * format.typeScale) {
+                ForEach(Array(colophon.totals.enumerated()), id: \.offset) { _, total in
+                    VStack(spacing: 2) {
+                        Text(total.value)
+                            .font(.system(size: type(15), weight: .medium, design: .serif))
+                            .monospacedDigit()
+                            .foregroundStyle(Self.ink)
+                        smallCaps(Text(total.label))
+                    }
+                }
+            }
+            .padding(.top, gap)
             Spacer(minLength: 0)
             Text(colophon.madeWith)
-                .font(.system(size: type(11)))
+                .font(.system(size: type(9)))
                 .foregroundStyle(Self.accent)
-                .frame(maxWidth: .infinity, alignment: .center)
             footer(link: nil, caption: nil)
         }
-        .frame(width: content.width, height: content.height, alignment: .topLeading)
+        .frame(width: content.width, height: content.height, alignment: .top)
         .offset(x: content.minX, y: content.minY)
     }
 
     // MARK: - Footer and links
 
     /// Page number, centred; with a link, the QR code in the outer bottom corner and its caption on
-    /// the inner side of it. The cover carries no page number: numbering a title page reads as a
-    /// printout rather than as a book.
+    /// the inner side of it.
     private func footer(link: URL?, caption: Text?) -> some View {
         ZStack(alignment: .bottom) {
             Text("\(pageNumber) / \(pageCount)")
@@ -448,6 +614,13 @@ struct StoryPageView: View {
 
     // MARK: - Pieces
 
+    private func smallCaps(_ text: Text) -> some View {
+        text
+            .font(.system(size: type(8.5), weight: .semibold))
+            .tracking(1.1).textCase(.uppercase)
+            .foregroundStyle(Self.inkSoft)
+    }
+
     /// A photograph filling an exact box, cropped from the centre.
     static func filled(_ image: UIImage, width: CGFloat, height: CGFloat) -> some View {
         Image(uiImage: image)
@@ -467,6 +640,8 @@ struct BookElevationProfile: View {
     var typeScale: CGFloat = 1
     /// Where each day ends, in km along the route. Empty on a day page, whose profile is one leg.
     var dayMarks: [(dayNumber: Int, km: Double)] = []
+    /// DIFF-22: the highlight spread's point, marked with a line and a larger dot.
+    var highlightKm: Double? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3 * typeScale) {
@@ -517,6 +692,18 @@ struct BookElevationProfile: View {
                             .font(.system(size: 7 * typeScale)).monospacedDigit()
                             .foregroundStyle(StoryPageView.inkSoft),
                          at: CGPoint(x: plot.minX - 4, y: y), anchor: .trailing)
+        }
+
+        if let km = highlightKm {
+            let pt = point(dist: km, ele: elevation(atKm: km))
+            context.stroke(Path { $0.move(to: CGPoint(x: pt.x, y: plot.minY - 4)); $0.addLine(to: CGPoint(x: pt.x, y: plot.maxY)) },
+                           with: .color(StoryPageView.accent.opacity(0.5)),
+                           style: StrokeStyle(lineWidth: 0.8 * typeScale, dash: [2 * typeScale, 2 * typeScale]))
+            let r = 4.5 * typeScale
+            context.fill(Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: 2 * r, height: 2 * r)),
+                         with: .color(StoryPageView.accent))
+            context.stroke(Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: 2 * r, height: 2 * r)),
+                           with: .color(.white), lineWidth: 1.2 * typeScale)
         }
 
         // Each mark sits on the line itself: the camp's own recorded altitude and the track's can

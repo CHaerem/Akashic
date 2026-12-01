@@ -42,7 +42,6 @@ final class BookFormatTests: XCTestCase {
         XCTAssertEqual(BookFormat.a4.pageSize.width, 595, accuracy: 1)
         XCTAssertEqual(BookFormat.a4.pageSize.height, 842, accuracy: 1)
         XCTAssertEqual(BookFormat.a4.margin, 48)
-        XCTAssertEqual(BookFormat.a4.photosPerPhotoPage, StoryPagination.photosPerPhotoPage)
     }
 
     func testTextStaysInsideTheTrim() {
@@ -131,18 +130,14 @@ final class PrintBookPaginationTests: XCTestCase {
         return options
     }
 
-    /// Ten photographs on one day: two on the opening page, then pages of the format's size.
-    func testPaginationFollowsTheFormat() {
+    /// DIFF-22: every format tells the same story — the trim changes the layout, not the pages.
+    func testEveryFormatPaginatesTheSameStory() {
         let byDay = [1: photos(10, day: 1)]
-        for (trim, expectedPhotoPages) in [(BookFormat.Trim.square300, [4, 4]),
-                                          (.a4Portrait, [6, 2]), (.a4Landscape, [6, 2])] {
-            let pages = StoryPagination.pages(journey: journey(days: 1), photosByDay: byDay,
-                                              heroPhotoID: nil, options: options(trim))
-            let photoPages = pages.compactMap { page -> Int? in
-                if case let .photos(_, ids) = page { return ids.count } else { return nil }
-            }
-            XCTAssertEqual(photoPages, expectedPhotoPages, "\(trim)")
+        let counts = BookFormat.Trim.allCases.map { trim in
+            StoryPagination.pages(journey: journey(days: 1), photosByDay: byDay,
+                                  heroPhotoID: nil, options: options(trim)).count
         }
+        XCTAssertEqual(Set(counts).count, 1, "\(counts)")
     }
 
     func testEveryPhotographAppearsExactlyOnce() {
@@ -157,7 +152,7 @@ final class PrintBookPaginationTests: XCTestCase {
     func testTheCapKeepsTheFirstPhotographsInSortOrder() {
         let pages = StoryPagination.pages(journey: journey(days: 1), photosByDay: [1: photos(10, day: 1).reversed()],
                                           heroPhotoID: nil, options: options(.square300, cap: 3))
-        XCTAssertEqual(pages.flatMap(StoryPagination.photoIDs(on:)), ["d1p0", "d1p1", "d1p2"])
+        XCTAssertEqual(Set(pages.flatMap(StoryPagination.photoIDs(on:))), ["d1p0", "d1p1", "d1p2"])
     }
 
     /// With links on: the cover carries the journey's link and every day page its own day's.
@@ -166,8 +161,9 @@ final class PrintBookPaginationTests: XCTestCase {
                                           heroPhotoID: nil, options: options(.square300, links: true))
         guard case let .cover(cover) = pages.first else { return XCTFail("cover first") }
         XCTAssertEqual(cover.link?.absoluteString, "https://akashic.no/?journey=mount-kenya")
+        // Since DIFF-22 a day's code sits on its chapter opening.
         let dayLinks = pages.compactMap { page -> String? in
-            if case let .dayOpening(day) = page { return day.link?.absoluteString } else { return nil }
+            if case let .chapterOpening(chapter) = page { return chapter.link?.absoluteString } else { return nil }
         }
         XCTAssertEqual(dayLinks, (1 ... 3).map { "https://akashic.no/?journey=mount-kenya&day=\($0)" })
     }
@@ -180,6 +176,7 @@ final class PrintBookPaginationTests: XCTestCase {
             switch page {
             case let .cover(cover):    XCTAssertNil(cover.link)
             case let .dayOpening(day): XCTAssertNil(day.link)
+            case let .chapterOpening(chapter): XCTAssertNil(chapter.link)
             default: break
             }
         }
@@ -295,22 +292,23 @@ final class PrintBookRenderingTests: XCTestCase {
     func testTheDayPagesCodeScansOffTheRenderedPage() throws {
         let format = BookFormat(trim: .square300, bleed: true)
         let pages = try pages(links: true, format: format)
-        let index = try XCTUnwrap(pages.firstIndex { if case .dayOpening = $0 { return true } else { return false } })
-        guard case let .dayOpening(day) = pages[index] else { return XCTFail() }
+        let index = try XCTUnwrap(pages.firstIndex { if case .chapterOpening = $0 { return true } else { return false } })
+        guard case let .chapterOpening(chapter) = pages[index], let dayNumber = chapter.dayNumbers.first else { return XCTFail() }
         let image = try XCTUnwrap(BookPageImages.render(pages[index], index: index, count: pages.count,
                                                         resolved: .init(), format: format))
         let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
                                   options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
         let found = (detector?.features(in: CIImage(cgImage: image)) ?? [])
             .compactMap { ($0 as? CIQRCodeFeature)?.messageString }
-        XCTAssertEqual(found, ["https://akashic.no/?journey=mount-kenya&day=\(day.dayNumber)"])
+        XCTAssertEqual(found, ["https://akashic.no/?journey=mount-kenya&day=\(dayNumber)"])
     }
 }
 
 /// Writes sample pages of the demo Mount Kenya journey as a square book with links on, for a person
 /// to look at. Skipped unless `AKASHIC_BOOK_SAMPLES_DIR` is set (pass it to `xcodebuild` as
-/// `TEST_RUNNER_AKASHIC_BOOK_SAMPLES_DIR=<dir>`). Uses only the bundled demo art and generated
-/// placeholder images — never a real photograph.
+/// `TEST_RUNNER_AKASHIC_BOOK_SAMPLES_DIR=<dir>`); the language is the test run's, so run it once
+/// plain and once with `-testLanguage nb`. Uses only the bundled demo art and generated placeholder
+/// images — never a real photograph. Spreads are written as one image of two facing pages.
 @MainActor
 final class PrintBookSampleTests: XCTestCase {
 
@@ -320,42 +318,59 @@ final class PrintBookSampleTests: XCTestCase {
         }
         let out = URL(fileURLWithPath: dir, isDirectory: true)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let norwegian = Locale.preferredLanguages.first?.hasPrefix("nb") == true
+            || Bundle.main.preferredLocalizations.first == "nb"
+        let prefix = norwegian ? "nb" : "en"
 
         let journey = try FixtureLoader.load(named: "mountKenya", bundle: Bundle(for: type(of: self)))
-        let (photosByDay, hero) = try SampleImages.photos(for: journey)
-        var options = BookOptions()
-        options.format = BookFormat(trim: .square300, bleed: true)
+        let (photosByDay, hero) = try SampleImages.photos(for: journey, norwegian: norwegian)
+        var options = BookOptions(format: BookFormat(trim: .square300, bleed: true))
         options.includeLinks = true
-        options.includeMap = true
+        options.people = norwegian ? "Anna, Per, Kari og Ola" : "Anna, Per, Kari and Ola"
+        options.dedication = norwegian ? "Til mamma – som alltid ville høre om turen."
+                                       : "For Mum — who always wanted to hear about the trip."
 
         let pages = StoryPagination.pages(journey: journey, photosByDay: photosByDay,
                                           heroPhotoID: hero.id, options: options)
         let resolved = await StoryPDFRenderer.resolveMaps(pages: pages, journey: journey, format: options.format)
         let source = StoryPDFRenderer.PhotoSource(photos: photosByDay.values.flatMap { $0 } + [hero])
 
-        // Cover, the route map, a day opening, a photo page — the four kinds a reviewer needs to see.
-        var wanted: [(Int, String)] = [(0, "cover")]
-        if let i = pages.firstIndex(of: .map) { wanted.append((i, "route-map")) }
-        if let i = pages.firstIndex(where: { if case .dayOpening = $0 { return true } else { return false } }) {
-            wanted.append((i, "day-opening"))
-        }
-        if let i = pages.lastIndex(where: { if case let .dayOpening(d) = $0 { return d.dayNumber == 4 } else { return false } }) {
-            wanted.append((i, "day-opening-summit"))
-        }
-        if let i = pages.firstIndex(where: { if case .photos = $0 { return true } else { return false } }) {
-            wanted.append((i, "photo-page"))
-        }
-
-        for (index, name) in wanted {
+        func render(_ index: Int) throws -> CGImage {
             let pageResolved = StoryPDFRenderer.pageResolved(resolved, for: pages[index], format: options.format,
                                                              photos: source)
-            let image = try XCTUnwrap(BookPageImages.render(pages[index], index: index, count: pages.count,
-                                                            resolved: pageResolved, format: options.format))
-            // A phone-viewable PNG of a size a repository can carry, not the 3614 px print original.
-            let png = try XCTUnwrap(SampleImages.png(image, maxEdge: 1200))
-            try png.write(to: out.appendingPathComponent("square-\(String(format: "%02d", index + 1))-\(name).png"))
+            return try XCTUnwrap(BookPageImages.render(pages[index], index: index, count: pages.count,
+                                                       resolved: pageResolved, format: options.format))
         }
-        print("wrote \(wanted.count) sample pages of \(pages.count) to \(out.path)")
+        func first(_ match: (StoryPage) -> Bool) -> Int? { pages.firstIndex(where: match) }
+
+        // The kinds a reviewer needs to see: single pages, and the two spreads as facing pairs.
+        var singles: [(Int, String)] = [(0, "cover")]
+        var spreads: [(Int, String)] = []
+        if let i = first({ $0 == .map }) { spreads.append((i, "opening-spread")) }
+        if let i = first({ if case let .chapterOpening(c) = $0 { return c.dayNumbers == [3] } else { return false } }) {
+            singles.append((i, "chapter-opening"))
+            singles.append((i + 1, "the-day"))
+        }
+        if let i = first({ if case .highlightPhoto = $0 { return true } else { return false } }) {
+            spreads.append((i, "highlight-spread"))
+        }
+        if let i = first({ if case let .photos(_, ids) = $0 { return ids.count == 3 } else { return false } }) {
+            singles.append((i, "photo-page"))
+        }
+        singles.append((pages.count - 1, "closing"))
+
+        var written = 0
+        for (index, name) in singles {
+            let png = try XCTUnwrap(SampleImages.png([try render(index)], maxEdge: 1200))
+            try png.write(to: out.appendingPathComponent("\(prefix)-\(String(format: "%02d", index + 1))-\(name).png"))
+            written += 1
+        }
+        for (index, name) in spreads where index + 1 < pages.count {
+            let png = try XCTUnwrap(SampleImages.png([try render(index), try render(index + 1)], maxEdge: 1800))
+            try png.write(to: out.appendingPathComponent("\(prefix)-\(String(format: "%02d", index + 1))-\(name).png"))
+            written += 1
+        }
+        print("wrote \(written) \(prefix) samples of a \(pages.count)-page book to \(out.path)")
     }
 }
 
@@ -364,7 +379,7 @@ final class PrintBookSampleTests: XCTestCase {
 @MainActor
 enum SampleImages {
 
-    static func photos(for journey: Journey) throws -> ([Int: [Photo]], Photo) {
+    static func photos(for journey: Journey, norwegian: Bool = false) throws -> ([Int: [Photo]], Photo) {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("book-samples-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -386,13 +401,17 @@ enum SampleImages {
                           thumbnailURL: nil, caption: nil, coordinates: nil, takenAt: nil,
                           isHero: false, sortOrder: order)
             p.localOriginalPath = url.path
+            if order % 4 == 2 {
+                p.caption = norwegian ? "Plassholderbilde – her kommer et ekte bilde fra turen."
+                                      : "Placeholder image — a real photograph from the trip goes here."
+            }
             return p
         }
         var byDay: [Int: [Photo]] = [:]
         var cursor = 0
         // Two to five photographs a day, cycling the images, so the book has a photo page or two.
         for (i, day) in Set(journey.camps.map(\.dayNumber)).sorted().enumerated() {
-            let count = [3, 2, 4, 6, 3][i % 5]
+            let count = [4, 3, 6, 9, 4][i % 5]
             byDay[day] = (0 ..< count).map { _ in
                 defer { cursor += 1 }
                 return photo(files[cursor % files.count], day: day)
@@ -438,14 +457,22 @@ enum SampleImages {
         return try XCTUnwrap(image.jpegData(compressionQuality: 0.9))
     }
 
-    static func png(_ image: CGImage, maxEdge: CGFloat) -> Data? {
-        let scale = min(1, maxEdge / CGFloat(max(image.width, image.height)))
-        let size = CGSize(width: (CGFloat(image.width) * scale).rounded(), height: (CGFloat(image.height) * scale).rounded())
+    /// The pages side by side (one page, or a spread of two), scaled to fit `maxEdge`.
+    static func png(_ images: [CGImage], maxEdge: CGFloat) -> Data? {
+        guard let firstImage = images.first else { return nil }
+        let full = CGSize(width: CGFloat(images.reduce(0) { $0 + $1.width }), height: CGFloat(firstImage.height))
+        let scale = min(1, maxEdge / max(full.width, full.height))
+        let size = CGSize(width: (full.width * scale).rounded(), height: (full.height * scale).rounded())
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.preferredRange = .standard
         return UIGraphicsImageRenderer(size: size, format: format).pngData { _ in
-            UIImage(cgImage: image).draw(in: CGRect(origin: .zero, size: size))
+            var x: CGFloat = 0
+            for image in images {
+                let w = CGFloat(image.width) * scale
+                UIImage(cgImage: image).draw(in: CGRect(x: x, y: 0, width: w, height: size.height))
+                x += w
+            }
         }
     }
 }
@@ -507,5 +534,218 @@ final class BookExporterTests: XCTestCase {
         } catch let error as BookExportError {
             XCTAssertNotNil(error.errorDescription)
         }
+    }
+}
+
+/// DIFF-22 — the book tells a story. Run on the demo Mount Kenya journey, whose shape is the real
+/// case: five trek days, two camps on the summit day, and a safari lodge far off the route.
+@MainActor
+final class BookStoryTests: XCTestCase {
+
+    private func kenya() throws -> Journey {
+        try FixtureLoader.load(named: "mountKenya", bundle: Bundle(for: type(of: self)))
+    }
+
+    private func photos(_ journey: Journey, perDay: Int = 5) -> [Int: [Photo]] {
+        var order = 0
+        var byDay: [Int: [Photo]] = [:]
+        for day in Set(journey.camps.map(\.dayNumber)).sorted() {
+            byDay[day] = (0 ..< perDay).map { i in
+                order += 1
+                return Photo(id: "d\(day)-\(i)", journeyId: journey.id, waypointId: nil, url: "", thumbnailURL: nil,
+                             caption: nil, coordinates: nil, takenAt: nil, isHero: false, sortOrder: order)
+            }
+        }
+        return byDay
+    }
+
+    private func pages(_ journey: Journey, _ byDay: [Int: [Photo]], _ options: BookOptions = BookOptions()) -> [StoryPage] {
+        StoryPagination.pages(journey: journey, photosByDay: byDay, heroPhotoID: nil, options: options)
+    }
+
+    private func chapters(_ pages: [StoryPage]) -> [StoryChapter] {
+        pages.compactMap { if case let .chapterOpening(c) = $0 { return c } else { return nil } }
+    }
+
+    // MARK: Shape
+
+    /// Cover, then the opening spread — the whole route on a left page facing the headline numbers.
+    func testTheBookOpensWithCoverThenTheOpeningSpread() throws {
+        let journey = try kenya()
+        let pages = pages(journey, photos(journey))
+        guard case .cover = pages[0], case .map = pages[1], case let .overview(overview) = pages[2] else {
+            return XCTFail("cover, map, overview; got \(pages.prefix(3))")
+        }
+        XCTAssertEqual(overview.headline.count, 3, "distance, highest point, days")
+        XCTAssertFalse(overview.text.isEmpty, "the journey's own description")
+        guard case .colophon = pages.last else { return XCTFail("the book closes on the colophon") }
+    }
+
+    /// One chapter per day by default; the summit day's two camps stay in one chapter.
+    func testOneChapterPerDay() throws {
+        let journey = try kenya()
+        XCTAssertEqual(chapters(pages(journey, photos(journey))).map(\.dayNumbers), [[1], [2], [3], [4], [5]])
+    }
+
+    func testMergedDaysShareAChapter() throws {
+        let journey = try kenya()
+        var options = BookOptions()
+        options.mergedDays = [2, 3]
+        XCTAssertEqual(chapters(pages(journey, photos(journey), options)).map(\.dayNumbers), [[1, 2, 3], [4], [5]])
+    }
+
+    /// The safari lodge lies far off the trek's route: always its own chapter, never merged.
+    func testADayOffTheRouteIsAlwaysItsOwnChapter() throws {
+        let journey = try kenya()
+        var options = BookOptions()
+        options.mergedDays = [5]
+        XCTAssertEqual(chapters(pages(journey, photos(journey), options)).last?.dayNumbers, [5])
+    }
+
+    /// A chapter opens with one large photograph, the place and one sentence.
+    func testAChapterOpensWithAPhotographThePlaceAndOneSentence() throws {
+        let journey = try kenya()
+        let chapter = try XCTUnwrap(chapters(pages(journey, photos(journey))).first)
+        XCTAssertEqual(chapter.heroPhotoID, "d1-0", "the first — best curated — photograph by default")
+        XCTAssertEqual(chapter.title, "Mt. Kenya Bandas")
+        XCTAssertEqual(chapter.sentence, "Drive from Nairobi, lunch in Chogoria, then 4x4 to forest edge.")
+        XCTAssertFalse(chapter.figures.isEmpty)
+    }
+
+    func testAPickedChapterHeroIsUsedAndAStalePickFallsBack() throws {
+        let journey = try kenya()
+        var options = BookOptions()
+        options.chapterHeroes = [1: "d1-3", 2: "photo-that-was-deleted"]
+        let opened = chapters(pages(journey, photos(journey), options))
+        XCTAssertEqual(opened[0].heroPhotoID, "d1-3")
+        XCTAssertEqual(opened[1].heroPhotoID, "d2-0")
+    }
+
+    // MARK: The highlight spread
+
+    /// Exactly one highlight spread, on the summit day by default, with its photograph on a left page
+    /// facing the profile — a spread, not two pages that merely follow each other.
+    func testExactlyOneHighlightSpreadFacingItsProfile() throws {
+        let journey = try kenya()
+        let pages = pages(journey, photos(journey))
+        let indices = pages.indices.filter { if case .highlightPhoto = pages[$0] { return true } else { return false } }
+        XCTAssertEqual(indices.count, 1)
+        let i = try XCTUnwrap(indices.first)
+        XCTAssertEqual((i + 1) % 2, 0, "the photograph is on an even, left-hand page (page \(i + 1))")
+        guard case let .highlightProfile(highlight) = pages[i + 1] else { return XCTFail("the profile faces it") }
+        XCTAssertEqual(highlight.dayNumber, 4, "the summit day")
+        XCTAssertNotNil(highlight.km)
+    }
+
+    func testAPickedHighlightDayMovesTheSpread() throws {
+        let journey = try kenya()
+        var options = BookOptions()
+        options.highlightDay = 2
+        let highlight = pages(journey, photos(journey), options).compactMap { page -> StoryHighlight? in
+            if case let .highlightProfile(h) = page { return h } else { return nil }
+        }
+        XCTAssertEqual(highlight.map(\.dayNumber), [2])
+    }
+
+    // MARK: Rhythm, photographs, regeneration
+
+    /// No two neighbouring photo pages hold the same number of photographs within a chapter's run —
+    /// the book never settles into a uniform grid.
+    func testPhotoPagesDoNotRepeatTheirLayoutBackToBack() throws {
+        let journey = try kenya()
+        let pages = pages(journey, photos(journey, perDay: 14))
+        var previous: Int?
+        var repeats = 0
+        for page in pages {
+            if case let .photos(_, ids) = page {
+                if ids.count == previous { repeats += 1 }
+                previous = ids.count
+            } else {
+                previous = nil
+            }
+        }
+        XCTAssertLessThanOrEqual(repeats, 1, "only a chapter's remainder may repeat its neighbour")
+    }
+
+    /// Every photograph appears exactly once — hero, highlight, photo pages and closing partition them.
+    func testEveryPhotographAppearsOnce() throws {
+        let journey = try kenya()
+        let byDay = photos(journey, perDay: 7)
+        let drawn = pages(journey, byDay).flatMap(StoryPagination.photoIDs(on:))
+        XCTAssertEqual(drawn.count, Set(drawn).count, "none twice")
+        XCTAssertEqual(Set(drawn), Set(byDay.values.flatMap { $0 }.map(\.id)), "none lost")
+    }
+
+    /// The family adds photographs later: the choices still hold and the new ones join their days.
+    func testAddingPhotographsLaterKeepsTheChoices() throws {
+        let journey = try kenya()
+        var options = BookOptions()
+        options.chapterHeroes = [3: "d3-2"]
+        options.dedication = "For Mum"
+        var byDay = photos(journey)
+        byDay[3]?.append(Photo(id: "from-an-old-phone", journeyId: journey.id, waypointId: nil, url: "",
+                               thumbnailURL: nil, caption: nil, coordinates: nil, takenAt: nil,
+                               isHero: false, sortOrder: 999))
+        let pages = pages(journey, byDay, options)
+        XCTAssertEqual(chapters(pages).first { $0.dayNumbers == [3] }?.heroPhotoID, "d3-2")
+        XCTAssertTrue(pages.flatMap(StoryPagination.photoIDs(on:)).contains("from-an-old-phone"))
+        guard case let .colophon(colophon) = pages.last else { return XCTFail() }
+        XCTAssertEqual(colophon.dedication, "For Mum")
+    }
+
+    func testTheClosingPageCarriesAPhotoThePeopleAndTheDedication() throws {
+        let journey = try kenya()
+        var options = BookOptions()
+        options.people = "  Anna, Per  "
+        options.dedication = "For Mum"
+        guard case let .colophon(colophon) = pages(journey, photos(journey), options).last else { return XCTFail() }
+        XCTAssertNotNil(colophon.photoID)
+        XCTAssertEqual(colophon.people, "Anna, Per")
+        XCTAssertEqual(colophon.dedication, "For Mum")
+    }
+
+    // MARK: Labels
+
+    /// The fixture labels day 1 "Day 2" (it counts trip days; the trek began on the second). Printed
+    /// under the badge "1" that contradicts it, so the book prints the real date instead: 11 Oct 2024.
+    func testNoLabelContradictsTheDayBadge() throws {
+        let journey = try kenya()
+        let formatter = StoryFormatting()
+        let first = try XCTUnwrap(journey.camps.first)
+        XCTAssertEqual(first.dateLabel, "Day 2", "the fixture's own label, as imported")
+        let printed = try XCTUnwrap(formatter.dateLabel([first], journey: journey))
+        // "Friday" is fine; "Day 2" is not.
+        XCTAssertNil(StoryFormatting.tripDays(printed), "got \(printed)")
+        XCTAssertFalse(printed.contains("Day 2"), "got \(printed)")
+        XCTAssertTrue(printed.contains("11") && printed.contains("2024"), "the real date; got \(printed)")
+        for page in pages(journey, photos(journey)) {
+            if case let .dayOpening(day) = page {
+                XCTAssertNil(day.dateLabel.flatMap(StoryFormatting.tripDays), "\(day.name): \(day.dateLabel ?? "")")
+            }
+        }
+    }
+
+    func testTripDayLabelsAreRead() {
+        XCTAssertEqual(StoryFormatting.tripDays("Day 2").map { [$0.0, $0.1] }, [2, 2])
+        XCTAssertEqual(StoryFormatting.tripDays("Day 6-7").map { [$0.0, $0.1] }, [6, 7])
+        XCTAssertEqual(StoryFormatting.tripDays("Day 5 (PM)").map { [$0.0, $0.1] }, [5, 5])
+        XCTAssertEqual(StoryFormatting.tripDays("Dag 3").map { [$0.0, $0.1] }, [3, 3])
+        XCTAssertNil(StoryFormatting.tripDays("Summit morning"))
+    }
+
+    // MARK: Saved choices
+
+    func testOptionsRoundTripAndAnOlderSavedBlobStillOpens() throws {
+        var options = BookOptions(format: BookFormat(trim: .square300, bleed: true))
+        options.mergedDays = [2]
+        options.chapterHeroes = [1: "p"]
+        options.people = "Anna"
+        let data = try JSONEncoder().encode(options)
+        XCTAssertEqual(try JSONDecoder().decode(BookOptions.self, from: data), options)
+
+        let older = Data(#"{"format":{"trim":"a4Portrait","bleed":false},"includeLinks":true}"#.utf8)
+        let decoded = try JSONDecoder().decode(BookOptions.self, from: older)
+        XCTAssertTrue(decoded.includeLinks)
+        XCTAssertEqual(decoded.dedication, "")
     }
 }

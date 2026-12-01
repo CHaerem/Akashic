@@ -21,9 +21,9 @@ import CoreGraphics
 /// No vendor appears in this file on purpose. The trims are standard sizes most consumer photo-book
 /// services offer, and the outputs (a PDF, and one JPEG per page) are what any of them accept. The
 /// "no print pipeline" decision stands: Akashic makes the files, the family orders the book.
-struct BookFormat: Equatable, Hashable, Sendable {
+struct BookFormat: Equatable, Hashable, Sendable, Codable {
 
-    enum Trim: String, CaseIterable, Identifiable, Sendable {
+    enum Trim: String, CaseIterable, Identifiable, Sendable, Codable {
         /// 210 × 297 mm. The DIFF-07 book, and what a person prints at home.
         case a4Portrait
         /// 300 × 300 mm. The large square most photo-book services offer, and the one that suits a
@@ -128,40 +128,18 @@ struct BookFormat: Equatable, Hashable, Sendable {
     }
 
     // MARK: - Pagination
-
-    /// Photographs on a continuation page. Four in a 2 × 2 on the square, so each still prints about
-    /// 13 cm wide; six (3 × 2) on A4, where DIFF-07's choice stands.
-    var photosPerPhotoPage: Int {
-        switch trim {
-        case .square300:                return 4
-        case .a4Portrait, .a4Landscape: return 6
-        }
-    }
-
-    /// Characters of notes and highlights a day's opening page holds alongside its map, profile and
-    /// two photographs. Measured against the sample pages rather than derived: past this the
-    /// photographs shrink to a strip, so pagination sends them to the photo pages instead.
-    var openingPageWordBudget: Int {
-        switch trim {
-        case .square300:   return 650
-        case .a4Portrait:  return 600
-        case .a4Landscape: return 700
-        }
-    }
-
-    /// Columns for a photo page holding `count` photographs.
-    func photoColumns(for count: Int) -> Int {
-        switch count {
-        case ...1: return 1
-        case 2:    return trim == .a4Portrait ? 1 : 2
-        case 3, 4: return 2
-        default:   return trim == .a4Portrait ? 2 : 3
-        }
-    }
+    //
+    // DIFF-19 had per-format photos-per-page and a word budget for the day page here. DIFF-22's story
+    // replaced both: photo pages follow `StoryPagination.photoRhythm` in every format, and the day
+    // page no longer carries photographs for long notes to squeeze.
 }
 
 /// Everything the person chooses about a book, in one value the sheet edits and the renderer reads.
-struct BookOptions: Equatable, Sendable {
+///
+/// DIFF-22: `Codable`, and saved per journey (`BookOptionsStore`), because the family will make the
+/// book again when more photographs arrive and must not have to choose everything twice. Choices
+/// name photographs by id and days by number; one that no longer matches falls back to the default.
+struct BookOptions: Equatable, Sendable, Codable {
     var format: BookFormat = .a4
     /// "Links to the journey": a small QR code on the cover and on each day's opening page. Off means
     /// the book carries no trace of them — not an empty box, not a caption, nothing.
@@ -171,4 +149,53 @@ struct BookOptions: Equatable, Sendable {
     /// of nine hundred photos makes a book nobody can order, and DIFF-04's accepted best-of already
     /// moves the chosen ones to the front, so a cap after curation is a best-of book.
     var maxPhotosPerDay: Int? = nil
+
+    // MARK: Story (DIFF-22)
+
+    /// Day numbers that continue the previous day's chapter instead of opening their own. A day off
+    /// the route is never merged, and nothing merges into it.
+    var mergedDays: Set<Int> = []
+    /// The photograph opening each chapter, keyed by the chapter's first day number.
+    var chapterHeroes: [Int: String] = [:]
+    /// The day the highlight spread is about; nil = the highest point.
+    var highlightDay: Int? = nil
+    var highlightPhotoID: String? = nil
+    var closingPhotoID: String? = nil
+    /// "Who was there" and a dedication, printed on the closing page when not empty.
+    var people = ""
+    var dedication = ""
+
+    init(format: BookFormat = .a4) { self.format = format }
+
+    // Decoding tolerates fields added later, so an options blob saved by an older build still opens.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        format = try c.decodeIfPresent(BookFormat.self, forKey: .format) ?? .a4
+        includeLinks = try c.decodeIfPresent(Bool.self, forKey: .includeLinks) ?? false
+        includeMap = try c.decodeIfPresent(Bool.self, forKey: .includeMap) ?? true
+        maxPhotosPerDay = try c.decodeIfPresent(Int.self, forKey: .maxPhotosPerDay)
+        mergedDays = try c.decodeIfPresent(Set<Int>.self, forKey: .mergedDays) ?? []
+        chapterHeroes = try c.decodeIfPresent([Int: String].self, forKey: .chapterHeroes) ?? [:]
+        highlightDay = try c.decodeIfPresent(Int.self, forKey: .highlightDay)
+        highlightPhotoID = try c.decodeIfPresent(String.self, forKey: .highlightPhotoID)
+        closingPhotoID = try c.decodeIfPresent(String.self, forKey: .closingPhotoID)
+        people = try c.decodeIfPresent(String.self, forKey: .people) ?? ""
+        dedication = try c.decodeIfPresent(String.self, forKey: .dedication) ?? ""
+    }
+}
+
+/// Book choices saved per journey on this device. Local on purpose: they are drafts of a gift, not
+/// journey data, and nothing about them should sync to — or be published from — CloudKit.
+enum BookOptionsStore {
+    static func key(_ journeyID: String) -> String { "book.options.\(journeyID)" }
+
+    static func load(journeyID: String, defaults: UserDefaults = .standard) -> BookOptions? {
+        guard let data = defaults.data(forKey: key(journeyID)) else { return nil }
+        return try? JSONDecoder().decode(BookOptions.self, from: data)
+    }
+
+    static func save(_ options: BookOptions, journeyID: String, defaults: UserDefaults = .standard) {
+        guard let data = try? JSONEncoder().encode(options) else { return }
+        defaults.set(data, forKey: key(journeyID))
+    }
 }
