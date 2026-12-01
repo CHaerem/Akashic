@@ -4078,6 +4078,61 @@
         "2026-07-28 STILL OPEN UNDERNEATH THIS: the owner's device could not download even over mobile data on build 103 — undiagnosed until the device log or the two discriminating answers arrive. The card's stall heartbeat makes that failure VISIBLE, but its cause is a separate hunt. Do not close DIFF-16 or this task on design alone.",
         "2026-07-28 OWNER DECISION FOLDED IN, pending his word: whether \"Download over Wi-Fi only\" gates on literal interfaceType == .wifi or keeps iOS's isExpensive semantics with honest copy. The card design works with either; state 1's copy changes one word."
       ]
+    },
+    {
+      "id": "DIFF-18",
+      "track": "DIFF",
+      "title": "Stable printed-book links: /bok/<book>/<page> forwards to the journey's day",
+      "status": "DONE",
+      "effort": 0.25,
+      "done_when": "https://akashic.no/bok/kenya/<n>/ is a static page in the build that forwards to /?journey=mount-kenya&day=<n>, with and without JavaScript, the service worker never answers for /bok/, and a test fails if the committed pages drift from scripts/book/links.json.",
+      "priority": 6,
+      "deps": [],
+      "files": [
+        "scripts/book/**",
+        "public/bok/**",
+        "vite.config.js"
+      ],
+      "why": "OWNER REQUEST 2026-12-01: a physical photo book of the Mount Kenya + safari journey as a Christmas gift, with a QR code per day that opens that day in Akashic. A book lives for decades, so the printed URL must not depend on today's routing: each code points at a path we own and a tiny static page forwards to the live deep link. If routes change, the target in links.json moves and the paper keeps working. The web app already parses ?journey=&day= (useTrekData), so no app change is needed. The AASA claims only '/' with a journey query, so /bok/ opens in the browser on every phone, app or no app. Without the navigateFallbackDenylist entry a returning visitor's service worker would serve the SPA shell with no query and land on the globe instead of the day. Encode codes WITH the trailing slash (/bok/kenya/3/) to skip GitHub Pages' 301.",
+      "verify": [
+        "node scripts/book/generate.mjs && git diff --exit-code -- public/bok",
+        "npx vitest --run scripts/book",
+        "npm run build > /tmp/diff18-build.log 2>&1 && test -f dist/bok/kenya/3/index.html && grep -q 'journey=mount-kenya&day=3' dist/bok/kenya/3/index.html && grep -qF '/^\\/bok\\//' dist/sw.js"
+      ],
+      "claim": {
+        "agent": "claude",
+        "branch": "claude/project-thread-5yn3t4",
+        "at": "2026-12-01"
+      },
+      "verification": {
+        "at": "2026-12-01T21:23:46.810Z",
+        "head": "74bb5f5",
+        "ran": [
+          {
+            "command": "node scripts/book/generate.mjs && git diff --exit-code -- public/bok",
+            "ok": true,
+            "ms": 37,
+            "status": 0,
+            "signal": null
+          },
+          {
+            "command": "npx vitest --run scripts/book",
+            "ok": true,
+            "ms": 1103,
+            "status": 0,
+            "signal": null
+          },
+          {
+            "command": "npm run build > /tmp/diff18-build.log 2>&1 && test -f dist/bok/kenya/3/index.html && grep -q 'journey=mount-kenya&day=3' dist/bok/kenya/3/index.html && grep -qF '/^\\/bok\\//' dist/sw.js",
+            "ok": true,
+            "ms": 4167,
+            "status": 0,
+            "signal": null
+          }
+        ],
+        "attested": []
+      },
+      "evidence": "workplan verify DIFF-18: 3/3 green — generator reproduces the committed public/bok/ byte for byte, 5 vitest cases (proved able to fail: editing public/bok/kenya/3 to day=4 turned the drift test red), build ships dist/bok/kenya/1..5 + index and dist/sw.js carries the /^\\/bok\\// denylist. Full suite 690/54 green, lint 0 errors (14 warnings, cap unchanged), typecheck clean. Served-artefact check on akashic.no after deploy is still open: the cloud proxy blocks the domain."
     }
   ]
 }

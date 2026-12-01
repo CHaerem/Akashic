@@ -1,0 +1,16 @@
+{
+  "//": "Printed-book links (DIFF-18). Every key below is printed as a QR code in a physical book and must resolve FOREVER: never remove or rename one, only retarget it. Regenerate public/bok/ with `node scripts/book/generate.mjs` after any edit; a vitest fails if the committed pages drift from this file.",
+  "books": {
+    "kenya": {
+      "title": "Mount Kenya og safari, oktober 2024",
+      "journey": "mount-kenya",
+      "pages": {
+        "1": 1,
+        "2": 2,
+        "3": 3,
+        "4": 4,
+        "5": 5
+      }
+    }
+  }
+}
