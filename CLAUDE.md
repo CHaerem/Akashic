@@ -556,7 +556,8 @@ right: fix this file in the same commit.
 - Never commit `.env*`, `apple/Akashic.xcodeproj/`, `apple/Generated/`, or DerivedData.
 - Never delete a remote resource, rotate a key, or deploy. Those are owner tasks and are
   marked `owner: true` in the ledger. Read-only inspection is fine.
-- Renovate automerges dependency updates on a nonOfficeHours schedule. A long-lived branch
+- Renovate automerges security fixes and patch/minor updates once CI is green (shared rules in
+  `CHaerem/Homelab` `renovate/default.json`; lockfiles are refreshed Monday mornings). A long-lived branch
   can find `package-lock.json` moved under it — rebase rather than reverting the bot.
 
 ## Reading the estimates
