@@ -42,9 +42,15 @@ struct StoryCover: Equatable {
     var subtitle: String
     var dateRange: String
     var heroPhotoID: String?
+    /// DIFF-19: the whole journey's link, printed as a QR code. nil unless the book was made with
+    /// "Links to the journey" on — and nil means the page carries no trace of a link at all.
+    var link: URL? = nil
 }
 
 struct StoryDay: Equatable {
+    /// DIFF-19: the camp this page is about. Two camps can share a day number (a summit and the walk
+    /// out on the same day), so anything keyed per page — the day's map — is keyed by this.
+    var campID: String = ""
     var dayNumber: Int
     var name: String
     var dateLabel: String?
@@ -54,9 +60,15 @@ struct StoryDay: Equatable {
     /// are the strings the book shows.
     var stats: [(label: String, value: String)]
     var photoIDs: [String]
+    /// DIFF-19: the route walked that day (`[lng, lat, ele?]`), so the page can carry its own map and
+    /// elevation profile — a book page must not need the phone to make sense.
+    var routeSegment: [RouteCoordinate] = []
+    /// DIFF-19: this day's DIFF-18 link, printed as a QR code; nil with links off.
+    var link: URL? = nil
 
     static func == (a: StoryDay, b: StoryDay) -> Bool {
-        a.dayNumber == b.dayNumber && a.name == b.name && a.dateLabel == b.dateLabel
+        a.campID == b.campID && a.routeSegment == b.routeSegment && a.link == b.link
+            && a.dayNumber == b.dayNumber && a.name == b.name && a.dateLabel == b.dateLabel
             && a.notes == b.notes && a.highlights == b.highlights && a.photoIDs == b.photoIDs
             && a.stats.map(\.label) == b.stats.map(\.label)
             && a.stats.map(\.value) == b.stats.map(\.value)
@@ -96,32 +108,63 @@ enum StoryPagination {
                       heroPhotoID: String?,
                       includeMap: Bool,
                       formatter: StoryFormatting = StoryFormatting()) -> [StoryPage] {
+        var options = BookOptions()
+        options.includeMap = includeMap
+        return pages(journey: journey, photosByDay: photosByDay, heroPhotoID: heroPhotoID,
+                     options: options, formatter: formatter)
+    }
+
+    /// DIFF-19: paginate for a chosen format, with or without links. The A4 book with links off is
+    /// exactly the DIFF-07 book plus each day's route segment.
+    static func pages(journey: Journey,
+                      photosByDay: [Int: [Photo]],
+                      heroPhotoID: String?,
+                      options: BookOptions,
+                      formatter: StoryFormatting = StoryFormatting()) -> [StoryPage] {
         var pages: [StoryPage] = []
+        let perPage = options.format.photosPerPhotoPage
+        // A link is built only when asked for, so "links off" cannot leak one through a default.
+        let link: (Int?) -> URL? = { day in
+            options.includeLinks ? AppInfo.journeyURL(slug: journey.slug, day: day) : nil
+        }
 
         pages.append(.cover(StoryCover(
             title: journey.name,
             subtitle: journey.country,
             dateRange: formatter.dateRange(journey),
-            heroPhotoID: heroPhotoID)))
+            heroPhotoID: heroPhotoID,
+            link: link(nil))))
 
-        if includeMap { pages.append(.map) }
+        if options.includeMap { pages.append(.map) }
 
         for camp in journey.camps.sorted(by: { $0.dayNumber < $1.dayNumber }) {
-            let dayPhotos = (photosByDay[camp.dayNumber] ?? []).sorted { $0.sortOrder < $1.sortOrder }
-            let opening = Array(dayPhotos.prefix(photosOnOpeningPage))
+            var dayPhotos = (photosByDay[camp.dayNumber] ?? [])
+                .filter { !$0.isVideo }       // a video's first frame is not a photograph
+                .sorted { $0.sortOrder < $1.sortOrder }
+            // `sortOrder` already carries DIFF-04's best-of when the family accepted it, so the
+            // first N are the chosen ones.
+            if let cap = options.maxPhotosPerDay { dayPhotos = Array(dayPhotos.prefix(cap)) }
+            // Long writing takes the room the two opening photographs would have had: the words are
+            // never cut, so the photographs move to the day's photo pages instead of being squeezed.
+            let words = camp.notes.count + camp.highlights.reduce(0) { $0 + $1.count + 40 }
+            let openingCount = words > options.format.openingPageWordBudget ? 0 : photosOnOpeningPage
+            let opening = Array(dayPhotos.prefix(openingCount))
             pages.append(.dayOpening(StoryDay(
+                campID: camp.id,
                 dayNumber: camp.dayNumber,
                 name: camp.name,
                 dateLabel: camp.dateLabel,
                 notes: camp.notes,
                 highlights: camp.highlights,
                 stats: formatter.dayStats(camp),
-                photoIDs: opening.map(\.id))))
+                photoIDs: opening.map(\.id),
+                routeSegment: routeSegment(for: camp, in: journey),
+                link: link(camp.dayNumber))))
 
             // Only the photographs that did not fit the opening page continue.
-            let remaining = Array(dayPhotos.dropFirst(photosOnOpeningPage))
-            for chunk in stride(from: 0, to: remaining.count, by: photosPerPhotoPage) {
-                let slice = remaining[chunk ..< min(chunk + photosPerPhotoPage, remaining.count)]
+            let remaining = Array(dayPhotos.dropFirst(opening.count))
+            for chunk in stride(from: 0, to: remaining.count, by: perPage) {
+                let slice = remaining[chunk ..< min(chunk + perPage, remaining.count)]
                 pages.append(.photos(dayNumber: camp.dayNumber, photoIDs: slice.map(\.id)))
             }
         }
@@ -131,24 +174,41 @@ enum StoryPagination {
         return pages
     }
 
+    /// The stretch of route walked on `camp`'s day: from the previous camp's route vertex to this
+    /// one's, by the same rule the globe uses to fly a day (`MapGeoMath.daySegment`), so the book's day
+    /// map and the app's day camera frame the same leg. Elevation is kept when the route has it.
+    static func routeSegment(for camp: Camp, in journey: Journey) -> [RouteCoordinate] {
+        let route = journey.route.coordinates
+        guard let index = journey.camps.firstIndex(where: { $0.id == camp.id }), !route.isEmpty else {
+            return []
+        }
+        let seg = MapGeoMath.daySegment(dayIndex: index, camps: journey.camps, route: route)
+        let lo = min(seg.startIndex, seg.endIndex), hi = max(seg.startIndex, seg.endIndex)
+        guard route.indices.contains(lo), route.indices.contains(hi) else { return [] }
+        return Array(route[lo ... hi]).filter { $0.count >= 2 }
+    }
+
     /// Every photo id the paginated book will draw, in page order — so the caller knows exactly
     /// which images to decode and never decodes one it will not use. Decoding a 939-photo journey's
     /// worth of full-size images to draw sixty of them is the difference between a book and a jetsam.
     static func referencedPhotoIDs(_ pages: [StoryPage]) -> [String] {
         var seen = Set<String>()
         var ordered: [String] = []
-        func add(_ id: String) {
-            if seen.insert(id).inserted { ordered.append(id) }
-        }
-        for page in pages {
-            switch page {
-            case let .cover(cover): if let id = cover.heroPhotoID { add(id) }
-            case let .dayOpening(day): day.photoIDs.forEach(add)
-            case let .photos(_, ids): ids.forEach(add)
-            case .map, .colophon: break
-            }
+        for id in pages.flatMap(photoIDs(on:)) where seen.insert(id).inserted {
+            ordered.append(id)
         }
         return ordered
+    }
+
+    /// The photo ids one page draws. DIFF-19 renders page by page — a 300 dpi photograph is tens of
+    /// megabytes decoded, so a book decodes one page's worth, draws it, and lets it go.
+    static func photoIDs(on page: StoryPage) -> [String] {
+        switch page {
+        case let .cover(cover):    return cover.heroPhotoID.map { [$0] } ?? []
+        case let .dayOpening(day): return day.photoIDs
+        case let .photos(_, ids):  return ids
+        case .map, .colophon:      return []
+        }
     }
 }
 

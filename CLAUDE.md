@@ -364,6 +364,18 @@ right: fix this file in the same commit.
   test you already deleted, even after touching the source — the binary in DerivedData is correct the
   whole time. `xcrun simctl uninstall no.akashic.app` fixes it. This is the likeliest explanation for
   any inexplicable "transient" test failure.
+- **`-only-testing:` with a name that is not a test CLASS runs zero tests and prints "0 failures".**
+  Measured 2026-12-01 on DIFF-19: the gate named `AkashicTests/PrintBookTests` — the *file* — whose
+  classes are `BookFormatTests`, `PrintBookRenderingTests` and so on. xcodebuild matched nothing,
+  reported `Executed 0 tests, with 0 failures`, and `grep -q "with 0 failures"` passed it in 16 s. Same
+  family as the pipeline trap at the top of this list: a check that only looks for the absence of failures cannot tell
+  "all passed" from "nothing ran". Name classes, and assert the count:
+  `test "$(grep -oE 'Executed [0-9]+ tests' log | tail -1 | grep -oE '[0-9]+')" -ge N`.
+- **`MKMapSnapshotter` can simply never answer.** Measured in one of four otherwise identical simulator
+  runs: no error, no callback, no MapKit thread doing anything, and the awaiting export suspended for
+  good. Every snapshot in the book export now goes through a bounded wrapper (`StoryPDFRenderer.snapshot`,
+  20 s) that cancels and degrades to the page's "no route" line. Any new `MKMapSnapshotter` use needs
+  the same, because a hung await looks exactly like slow work until someone waits long enough.
 - **A UI test that cannot find its element PASSES.** `XCUIElement.waitForExistence(for:)` returns a
   `Bool` that is trivially ignored, and a query that matches nothing taps nothing and asserts
   nothing. `AkashicUITests/Support` wraps every lookup in a `require(...)` that fails loudly, and

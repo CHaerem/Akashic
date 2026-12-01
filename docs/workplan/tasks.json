@@ -4157,7 +4157,7 @@
         "DIFF-18"
       ],
       "track": "DIFF",
-      "status": "TODO",
+      "status": "DONE",
       "owner": false,
       "title": "Print-ready book: trim sizes, 300 dpi from originals, PDF + one JPEG per page, optional day QR codes",
       "done_when": "The book exports in A4 portrait, 300 x 300 mm square or A4 landscape, with optional 3 mm bleed; photos are drawn at 300 dpi for the trim size from originals fetched as needed, rendering page by page; the export yields the PDF and one sRGB JPEG per page at print size; a \"Links to the journey\" toggle adds a ~20 mm QR (CoreImage, no dependency) to the cover and each day opening, pointing at the DIFF-18 link, and with it off the book carries no trace of them; nb + en localised; tests cover pagination per format, QR decoding back to the exact URL, page-image count and pixel size.",
@@ -4178,9 +4178,43 @@
       ],
       "verify": [
         "cd apple && xcodegen generate",
-        "cd apple && xcodebuild -project Akashic.xcodeproj -scheme Akashic -configuration Debug -destination \"platform=iOS Simulator,name=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ Pro' | head -1)\" CODE_SIGNING_ALLOWED=NO -only-testing:AkashicTests/PrintBookTests -only-testing:AkashicTests/StoryBookTests test > /tmp/diff19.log 2>&1 && grep -q \"with 0 failures\" /tmp/diff19.log",
+        "cd apple && xcodebuild -project Akashic.xcodeproj -scheme Akashic -configuration Debug -destination \"platform=iOS Simulator,name=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ Pro' | head -1)\" CODE_SIGNING_ALLOWED=NO -only-testing:AkashicTests/BookFormatTests -only-testing:AkashicTests/BookQRCodeTests -only-testing:AkashicTests/PrintBookPaginationTests -only-testing:AkashicTests/PrintBookRenderingTests -only-testing:AkashicTests/BookExporterTests -only-testing:AkashicTests/StoryPaginationTests -only-testing:AkashicTests/StoryPDFRendererTests test > /tmp/diff19.log 2>&1 && grep -q \"with 0 failures\" /tmp/diff19.log && test \"$(grep -oE 'Executed [0-9]+ tests' /tmp/diff19.log | tail -1 | grep -oE '[0-9]+')\" -ge 37  # a class name that matches nothing runs ZERO tests and still prints \"0 failures\"",
         "test \"$(ls apple/Docs/book/*.png | wc -l)\" -ge 4"
-      ]
+      ],
+      "claim": {
+        "agent": "claude-mac1",
+        "branch": "claude/book-print-export",
+        "at": "2026-12-01"
+      },
+      "verification": {
+        "at": "2026-12-01T22:36:34.372Z",
+        "head": "4ced21e",
+        "ran": [
+          {
+            "command": "cd apple && xcodegen generate",
+            "ok": true,
+            "ms": 48,
+            "status": 0,
+            "signal": null
+          },
+          {
+            "command": "cd apple && xcodebuild -project Akashic.xcodeproj -scheme Akashic -configuration Debug -destination \"platform=iOS Simulator,name=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ Pro' | head -1)\" CODE_SIGNING_ALLOWED=NO -only-testing:AkashicTests/BookFormatTests -only-testing:AkashicTests/BookQRCodeTests -only-testing:AkashicTests/PrintBookPaginationTests -only-testing:AkashicTests/PrintBookRenderingTests -only-testing:AkashicTests/BookExporterTests -only-testing:AkashicTests/StoryPaginationTests -only-testing:AkashicTests/StoryPDFRendererTests test > /tmp/diff19.log 2>&1 && grep -q \"with 0 failures\" /tmp/diff19.log && test \"$(grep -oE 'Executed [0-9]+ tests' /tmp/diff19.log | tail -1 | grep -oE '[0-9]+')\" -ge 37  # a class name that matches nothing runs ZERO tests and still prints \"0 failures\"",
+            "ok": true,
+            "ms": 18197,
+            "status": 0,
+            "signal": null
+          },
+          {
+            "command": "test \"$(ls apple/Docs/book/*.png | wc -l)\" -ge 4",
+            "ok": true,
+            "ms": 23,
+            "status": 0,
+            "signal": null
+          }
+        ],
+        "attested": []
+      },
+      "evidence": "BookFormat (A4 portrait / 300x300 mm square / A4 landscape, optional 3 mm bleed, TrimBox+BleedBox in the PDF), photographs decoded per page for 300 dpi from originals (PhotoSource) instead of the 1400 pt cap, PDF streamed page by page plus one sRGB JPEG per page at trim+bleed (3614x3614 px for the square with bleed, 300 dpi tagged), optional QR (CoreImage, vector modules, ~20 mm, outer bottom corner) on the cover and each day page pointing at the DIFF-18 link. Day pages now carry their own map snapshot and elevation profile (they had neither). The book had no UI entry point; JourneyExportSheet gains a Photo book section. 34 nb strings incl. 5 DIFF-07 book strings that were never catalogued; every extracted key checked against .stringsdata. MKMapSnapshotter hung once in four runs, so snapshots are bounded (20 s). xcodebuild -only-testing:AkashicTests on iPhone 18 Pro: 938 tests, 0 failures; DIFF-19 gate 37 tests (the first gate named a file and ran 0, fixed). Samples in apple/Docs/book/. Print proof and QR scan from paper are DIFF-21."
     },
     {
       "id": "DIFF-20",
