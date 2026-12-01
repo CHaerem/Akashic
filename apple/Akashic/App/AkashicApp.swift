@@ -179,11 +179,12 @@ struct AkashicApp: App {
                     // only case. Order matters — a showcase link is NOT a GPX file, and letting it
                     // fall through would parse it as one and show "Couldn't open this file". An
                     // entitlement without this branch would have been worse than no deep link at all.
-                    if let slug = Self.showcaseJourneySlug(from: url) {
+                    if let link = AppInfo.JourneyLink(url: url) {
                         // The Spotlight deep-link seam already exists and already flies the globe to
                         // a pending selection (see GlobeExperienceView), so this reuses it rather
-                        // than inventing a second route into the same behaviour.
-                        store.pendingJourneySelection = slug
+                        // than inventing a second route into the same behaviour. DIFF-18: the day
+                        // rides along, so a printed day QR opens that day rather than the overview.
+                        store.requestJourneySelection(link.slug, day: link.day)
                     } else {
                         Task { await handleOpenedGPX(url) }
                     }
@@ -221,14 +222,11 @@ struct AkashicApp: App {
     /// `nonisolated` because this is a pure function of the URL. `AkashicApp` is implicitly `@MainActor`
     /// as the `@main` App, which would otherwise bind a string parser to the main actor and make every
     /// caller — tests included — hop for no reason.
+    ///
+    /// DIFF-18: the parsing moved to `AppInfo.JourneyLink`, next to the builder, so the one format that
+    /// gets printed on paper is written and read in one file. This stays as the slug-only view of it.
     nonisolated static func showcaseJourneySlug(from url: URL) -> String? {
-        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let host = components.host?.lowercased(),
-              host == "akashic.no" || host == "www.akashic.no",
-              let slug = components.queryItems?.first(where: { $0.name == "journey" })?.value,
-              !slug.isEmpty
-        else { return nil }
-        return slug
+        AppInfo.JourneyLink(url: url)?.slug
     }
 
     /// C7: security-scoped read (the URL comes from outside our sandbox) → parse off the main

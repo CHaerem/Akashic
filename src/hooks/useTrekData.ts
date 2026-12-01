@@ -8,18 +8,40 @@ import { calculateStats, generateElevationProfile } from '../utils/stats';
 import type { TrekConfig, TrekData, Camp, ExtendedStats, ElevationProfile, ViewMode } from '../types/trek';
 
 /**
- * Parse URL parameters for deep linking
- * Supports: ?journey=kilimanjaro&day=3
+ * Parse a journey deep link: `?journey=<slug>&day=<dayNumber>`.
  *
- * When ?journey= is provided, automatically skips to trek view (no Start button)
- * When ?day= is also provided, selects that specific day
+ * DIFF-18: this format is printed on paper as QR codes in the photo book, so it is a frozen public
+ * contract shared with the iOS app (`AppInfo.journeyURL` / `AppInfo.JourneyLink`). `day` is a
+ * camp's `dayNumber`, not an index. A missing or malformed `day` drops the day and keeps the
+ * journey — the overview is a better landing than nothing for a link printed years ago. `day` must
+ * be a plain non-negative integer: `parseInt` alone would read `3.5` or `3abc` as day 3.
  */
-function parseUrlParams(): { journeySlug?: string; day?: number } {
-    const params = new URLSearchParams(window.location.search);
+export function parseJourneyLink(search: string): { journeySlug?: string; day?: number } {
+    const params = new URLSearchParams(search);
     const journeySlug = params.get('journey') || undefined;
     const dayParam = params.get('day');
-    const day = dayParam ? parseInt(dayParam, 10) : undefined;
-    return { journeySlug, day: Number.isNaN(day) ? undefined : day };
+    const day = dayParam !== null && /^\d{1,6}$/.test(dayParam) ? Number(dayParam) : undefined;
+    return { journeySlug, day };
+}
+
+/**
+ * The journey a deep link names. An exact id or slug match always wins over a loose one: the old
+ * partial match alone resolved `?journey=kilimanjaro` to whichever of `kilimanjaro` and
+ * `kilimanjaro-2` came first in the list, so a printed link could open someone else's journey.
+ * The loose match (id or name containing the value, case-insensitive) is kept as a fallback for
+ * hand-typed links.
+ */
+export function findJourneyForLink<T extends Pick<TrekConfig, 'id' | 'slug' | 'name'>>(
+    treks: readonly T[],
+    journeySlug: string
+): T | undefined {
+    const wanted = journeySlug.toLowerCase();
+    return (
+        treks.find(t => t.id === journeySlug || t.slug === journeySlug) ??
+        treks.find(t => t.id.toLowerCase() === wanted || t.slug?.toLowerCase() === wanted) ??
+        treks.find(t => t.name.toLowerCase() === wanted) ??
+        treks.find(t => t.id.toLowerCase().includes(wanted) || t.name.toLowerCase().includes(wanted))
+    );
 }
 
 // Bottom sheet snap points
@@ -90,14 +112,10 @@ export function useTrekData(): UseTrekDataReturn {
     useEffect(() => {
         if (urlParamsProcessed.current || loading || treks.length === 0) return;
 
-        const { journeySlug, day } = parseUrlParams();
+        const { journeySlug, day } = parseJourneyLink(window.location.search);
         if (!journeySlug) return;
 
-        // Find trek by slug (case-insensitive partial match)
-        const trek = treks.find(t =>
-            t.id.toLowerCase().includes(journeySlug.toLowerCase()) ||
-            t.name.toLowerCase().includes(journeySlug.toLowerCase())
-        );
+        const trek = findJourneyForLink(treks, journeySlug);
 
         if (trek) {
             urlParamsProcessed.current = true;
