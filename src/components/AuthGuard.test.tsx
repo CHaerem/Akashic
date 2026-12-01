@@ -25,6 +25,7 @@ vi.mock('../lib/journeys/adapters/cloudkit/publicAdapter', () => ({
 }));
 
 import { AuthGuard } from './AuthGuard';
+import { useAuth } from '../contexts/AuthContext';
 
 const CHILD = 'PUBLIC_SHOWCASE';
 
@@ -121,5 +122,18 @@ describe('AuthGuard — public showcase (T3.3)', () => {
         expect(loc.reload).toHaveBeenCalledTimes(1);
 
         loc.restore();
+    });
+
+    // DIFF-20: the private-journey card opens the same overlay as the pill.
+    it('exposes requestSignIn, which opens the sign-in overlay', async () => {
+        getCloudKitSession.mockResolvedValue({ user: null });
+        function Asker() {
+            const { requestSignIn } = useAuth();
+            return <button type="button" onClick={() => requestSignIn?.()}>ask</button>;
+        }
+        render(<AuthGuard><Asker /></AuthGuard>);
+        await screen.findByRole('button', { name: 'Family sign-in' });
+        fireEvent.click(screen.getByRole('button', { name: 'ask' }));
+        expect(await screen.findByRole('dialog', { name: 'Family sign-in' })).not.toBeNull();
     });
 });

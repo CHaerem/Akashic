@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
     getCloudKitSession,
     onCloudKitAuthChange,
@@ -90,21 +90,22 @@ export function AuthGuard({ children }: AuthGuardProps) {
     }, [showSignIn]);
 
     const signedIn = isE2ETestMode || user != null;
+    const requestSignIn = useCallback(() => {
+        setError(null);
+        setShowSignIn(true);
+    }, []);
     // The pill is only for genuine signed-out visitors — never in E2E (which stands in
     // for the full experience) and never once signed in.
     const showPill = !signedIn && !loading;
 
     return (
-        <AuthContext.Provider value={{ signedIn, loading }}>
+        <AuthContext.Provider value={{ signedIn, loading, requestSignIn }}>
             {children}
 
             {showPill && (
                 <button
                     type="button"
-                    onClick={() => {
-                        setError(null);
-                        setShowSignIn(true);
-                    }}
+                    onClick={requestSignIn}
                     aria-label="Family sign-in"
                     style={{
                         position: 'fixed',
