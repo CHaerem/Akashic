@@ -327,3 +327,15 @@ extension Journey {
         return "🌍"
     }
 }
+
+// MARK: - Deep-link day lookup
+
+extension Journey {
+    /// Index into `camps` of the first camp carrying `dayNumber`, or nil when the journey has no such
+    /// day. A deep link addresses a day by its `dayNumber` — the number printed in the book — never by
+    /// array position, because positions shift when a day is inserted and a printed link cannot be
+    /// re-issued. "First" because some journeys have two camps sharing a day. (DIFF-18)
+    func campIndex(forDayNumber dayNumber: Int) -> Int? {
+        camps.firstIndex { $0.dayNumber == dayNumber }
+    }
+}

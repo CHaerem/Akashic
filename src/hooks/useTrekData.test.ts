@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { useTrekData } from './useTrekData';
+import { useTrekData, parseJourneyLink, findJourneyForLink } from './useTrekData';
 import type { TrekConfig, Camp, TrekData } from '../types/trek';
 
 // Mock data
@@ -471,5 +471,87 @@ describe('useTrekData hook', () => {
             expect(result.current.extendedStats).toBeNull();
             expect(result.current.elevationProfile).toBeNull();
         });
+    });
+});
+
+// DIFF-18: the day deep link is printed on paper, so these pin the literal strings the iOS app builds
+// (`AppInfo.journeyURL`, pinned in `DayDeepLinkTests` on the native side).
+describe('journey deep link', () => {
+    describe('parseJourneyLink', () => {
+        it('reads the printed day link exactly', () => {
+            expect(parseJourneyLink('?journey=mount-kenya&day=3')).toEqual({ journeySlug: 'mount-kenya', day: 3 });
+        });
+
+        it('reads the plain share link without a day', () => {
+            expect(parseJourneyLink('?journey=mount-kenya')).toEqual({ journeySlug: 'mount-kenya', day: undefined });
+        });
+
+        it('does not care about parameter order or extra tags', () => {
+            expect(parseJourneyLink('?utm_source=print&day=3&journey=mount-kenya'))
+                .toEqual({ journeySlug: 'mount-kenya', day: 3 });
+        });
+
+        it('accepts day 0', () => {
+            expect(parseJourneyLink('?journey=x&day=0').day).toBe(0);
+        });
+
+        it.each(['', 'three', '-1', '3.5', '3abc', '9999999999'])('drops a malformed day (%s) and keeps the journey', raw => {
+            expect(parseJourneyLink(`?journey=mount-kenya&day=${raw}`))
+                .toEqual({ journeySlug: 'mount-kenya', day: undefined });
+        });
+
+        it('is not a link without a journey', () => {
+            expect(parseJourneyLink('?day=3').journeySlug).toBeUndefined();
+        });
+    });
+
+    describe('findJourneyForLink', () => {
+        const trek = (id: string, name: string, slug = id) => ({ id, name, slug });
+
+        it('prefers an exact slug over an earlier partial match', () => {
+            const treks = [trek('kilimanjaro-2', 'Kilimanjaro (Lemosho)'), trek('kilimanjaro', 'Kilimanjaro')];
+            expect(findJourneyForLink(treks, 'kilimanjaro')?.id).toBe('kilimanjaro');
+        });
+
+        it('prefers an exact id over a name containing the value', () => {
+            const treks = [trek('kenya-safari', 'Mount Kenya and safari'), trek('mount-kenya', 'Mount Kenya')];
+            expect(findJourneyForLink(treks, 'mount-kenya')?.id).toBe('mount-kenya');
+        });
+
+        it('matches a slug that differs from the id', () => {
+            const treks = [trek('00000000-0000-4000-8000-000000000002', 'Mount Kenya', 'mount-kenya')];
+            expect(findJourneyForLink(treks, 'mount-kenya')?.slug).toBe('mount-kenya');
+        });
+
+        it('is case-insensitive on the exact tier', () => {
+            expect(findJourneyForLink([trek('mount-kenya', 'Mount Kenya')], 'Mount-Kenya')?.id).toBe('mount-kenya');
+        });
+
+        it('still falls back to a partial match for hand-typed links', () => {
+            expect(findJourneyForLink([trek('mount-kenya', 'Mount Kenya')], 'kenya')?.id).toBe('mount-kenya');
+        });
+
+        it('returns nothing when no journey matches', () => {
+            expect(findJourneyForLink([trek('mount-kenya', 'Mount Kenya')], 'everest')).toBeUndefined();
+        });
+    });
+});
+
+// DIFF-20: the mocked context has no visible journeys, which is exactly a signed-out visitor holding a
+// printed link to a private one.
+describe('unmatchedJourneySlug', () => {
+    const at = (search: string) => window.history.replaceState({}, '', `/${search}`);
+
+    it('names the slug of a link no visible journey matches', () => {
+        at('?journey=mount-kenya&day=3');
+        const { result } = renderHook(() => useTrekData());
+        expect(result.current.unmatchedJourneySlug).toBe('mount-kenya');
+        at('');
+    });
+
+    it('is null without a journey link', () => {
+        at('');
+        const { result } = renderHook(() => useTrekData());
+        expect(result.current.unmatchedJourneySlug).toBeNull();
     });
 });

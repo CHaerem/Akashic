@@ -100,3 +100,95 @@ final class UniversalLinkTests: XCTestCase {
         }
     }
 }
+
+/// DIFF-18 — the day deep link. This URL is printed on paper as a QR code, so these tests pin the
+/// literal string rather than round-tripping through the builder alone: a round trip stays green if
+/// the builder and the parser drift together, and a printed book cannot drift with them.
+@MainActor
+final class DayDeepLinkTests: XCTestCase {
+
+    private func link(_ string: String) -> AppInfo.JourneyLink? {
+        guard let url = URL(string: string) else { return nil }
+        return AppInfo.JourneyLink(url: url)
+    }
+
+    // MARK: - The frozen format
+
+    func testTheDayLinkIsExactlyThePrintedFormat() {
+        XCTAssertEqual(AppInfo.journeyURL(slug: "mount-kenya", day: 3)?.absoluteString,
+                       "https://akashic.no/?journey=mount-kenya&day=3")
+    }
+
+    func testAJourneyLinkWithoutADayIsTheShareLink() {
+        XCTAssertEqual(AppInfo.journeyURL(slug: "mount-kenya", day: nil),
+                       AppInfo.showcaseURL(slug: "mount-kenya"))
+        XCTAssertEqual(AppInfo.journeyURL(slug: "mount-kenya", day: nil)?.absoluteString,
+                       "https://akashic.no/?journey=mount-kenya")
+    }
+
+    func testTheBuiltDayLinkParsesBack() throws {
+        let url = try XCTUnwrap(AppInfo.journeyURL(slug: "kilimanjaro-2", day: 12))
+        XCTAssertEqual(AppInfo.JourneyLink(url: url), AppInfo.JourneyLink(slug: "kilimanjaro-2", day: 12))
+    }
+
+    // MARK: - Parsing
+
+    func testALiteralPrintedLinkParses() {
+        XCTAssertEqual(link("https://akashic.no/?journey=mount-kenya&day=3"),
+                       AppInfo.JourneyLink(slug: "mount-kenya", day: 3))
+    }
+
+    func testParameterOrderDoesNotMatter() {
+        XCTAssertEqual(link("https://akashic.no/?day=3&journey=mount-kenya"),
+                       AppInfo.JourneyLink(slug: "mount-kenya", day: 3))
+    }
+
+    /// A broken day must not cost the journey — the overview is a far better landing than nothing.
+    func testAMalformedDayKeepsTheJourney() {
+        for raw in ["", "three", "-1", "3.5", "9999999999999999999999"] {
+            XCTAssertEqual(link("https://akashic.no/?journey=mount-kenya&day=\(raw)"),
+                           AppInfo.JourneyLink(slug: "mount-kenya", day: nil), "day=\(raw)")
+        }
+    }
+
+    func testADayWithoutAJourneyIsNotALink() {
+        XCTAssertNil(link("https://akashic.no/?day=3"))
+    }
+
+    func testTheDayIsIgnoredOnAnotherHost() {
+        XCTAssertNil(link("https://evil.example.com/?journey=mount-kenya&day=3"))
+    }
+
+    func testTheSlugOnlyViewStillReadsADayLink() throws {
+        let url = try XCTUnwrap(URL(string: "https://akashic.no/?journey=mount-kenya&day=3"))
+        XCTAssertEqual(AkashicApp.showcaseJourneySlug(from: url), "mount-kenya")
+    }
+
+    // MARK: - Resolving the day on a journey
+
+    private func journey(dayNumbers: [Int]) -> Journey {
+        var journey = PhotoIngestTests.sampleJourney()
+        journey.camps = dayNumbers.enumerated().map { index, day in
+            var camp = journey.camps[0]
+            camp.id = "camp-\(index)"
+            camp.dayNumber = day
+            return camp
+        }
+        return journey
+    }
+
+    /// A day is addressed by `dayNumber`, not position — the two diverge as soon as a journey starts
+    /// at day 0 or skips a rest day, and the printed number is the one a reader sees.
+    func testTheDayResolvesByDayNumberNotPosition() {
+        XCTAssertEqual(journey(dayNumbers: [1, 2, 4, 5]).campIndex(forDayNumber: 4), 2)
+        XCTAssertEqual(journey(dayNumbers: [0, 1, 2]).campIndex(forDayNumber: 1), 1)
+    }
+
+    func testTwoCampsOnOneDayResolveToTheFirst() {
+        XCTAssertEqual(journey(dayNumbers: [1, 2, 2, 3]).campIndex(forDayNumber: 2), 1)
+    }
+
+    func testADayTheJourneyDoesNotHaveIsIgnored() {
+        XCTAssertNil(journey(dayNumbers: [1, 2, 3]).campIndex(forDayNumber: 9))
+    }
+}
