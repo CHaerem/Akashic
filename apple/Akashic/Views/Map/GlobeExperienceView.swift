@@ -134,9 +134,14 @@ struct GlobeExperienceView: View {
             controller.applyLaunchScene()
             loadPhotos(for: controller.selectedJourney)
             applyScreenshotSeams()
+            // DIFF-18: a link that cold-launched the app was recorded before this view existed, so
+            // its `onChange` below never fired for it.
+            resolvePendingSelection()
         }
         .onChange(of: store.journeys) { _, new in
             controller.configure(journeys: new)
+            // A shared journey can arrive from CloudKit after the link that asked for it.
+            resolvePendingSelection()
         }
         .onChange(of: reduceMotion) { _, newValue in
             controller.setReduceMotion(newValue)
@@ -148,11 +153,8 @@ struct GlobeExperienceView: View {
         // and SHIP-07's Universal Link handler records one by SLUG — `AppInfo.showcaseURL` addresses
         // journeys by slug, so an id-only lookup silently dropped every shared link. Resolving both
         // matches what `TrekCameraController.applyLaunchScene` already does for its launch key.
-        .onChange(of: store.pendingJourneySelection) { _, key in
-            if let key, let journey = store.journeys.first(where: { $0.id == key || $0.slug == key }) {
-                controller.selectJourney(journey)
-                store.pendingJourneySelection = nil
-            }
+        .onChange(of: store.pendingJourneySelection) { _, _ in
+            resolvePendingSelection()
         }
         .fullScreenCover(isPresented: $showingPhotoGrid) {
             if let journey = controller.selectedJourney {
@@ -182,6 +184,24 @@ struct GlobeExperienceView: View {
                 PaywallView(reason: .journeyLimit)
                     .environmentObject(entitlements)
             }
+        }
+    }
+
+    // MARK: - Deep link
+
+    /// Fly to the journey (and day) a deep link asked for, once that journey is in the store. A
+    /// request for a journey this device does not have stays pending — it may still arrive by sync —
+    /// and a day that journey does not have is ignored, leaving the overview. (SHIP-07, DIFF-18)
+    private func resolvePendingSelection() {
+        guard let key = store.pendingJourneySelection,
+              let journey = store.journeys.first(where: { $0.id == key || $0.slug == key })
+        else { return }
+        let day = store.pendingDaySelection
+        store.pendingJourneySelection = nil
+        store.pendingDaySelection = nil
+        controller.selectJourney(journey)
+        if let day, let index = journey.campIndex(forDayNumber: day) {
+            controller.selectDay(index)
         }
     }
 

@@ -229,7 +229,7 @@ These are measured, not guessed. Prefer them over inventing your own.
 
 | What | Command | Expected |
 |---|---|---|
-| Native build + tests | `cd apple && xcodegen generate && xcodebuild -project Akashic.xcodeproj -scheme Akashic -configuration Debug -destination "platform=iOS Simulator,name=iPhone 17 Pro" CODE_SIGNING_ALLOWED=NO test` | **843 unit (1 skipped, device-only) + 14 UI tests**, 0 failures (~6 s + ~190 s), measured 2026-07-28 **on iPhone**. The destination is pinned by NAME on purpose — the old `\| tail -1` form takes whichever simulator is last, and on iPad the UI suite reports 1 failure (a real 14.5 pt target, `QUA-55`). Add `-only-testing:AkashicTests` for the fast unit-only loop; the UI suite relaunches the app per test |
+| Native build + tests | `cd apple && xcodegen generate && xcodebuild -project Akashic.xcodeproj -scheme Akashic -configuration Debug -destination "platform=iOS Simulator,name=iPhone 17 Pro" CODE_SIGNING_ALLOWED=NO test` | **843 unit (1 skipped, device-only) + 14 UI tests**, 0 failures (~6 s + ~190 s), measured 2026-07-28 **on iPhone**. The destination is pinned by NAME on purpose — the old `\| tail -1` form takes whichever simulator is last, and on iPad the UI suite reports 1 failure (a real 14.5 pt target, `QUA-55`). Add `-only-testing:AkashicTests` for the fast unit-only loop; the UI suite relaunches the app per test. **Re-measured 2026-12-01 on mac-1 with Xcode 27.1: there is no `iPhone 17 Pro` simulator there** (the line-up is iPhone 18 Pro / 17 / 17e / Air), so the pinned name fails to resolve; `name=iPhone 18 Pro` gave 915 unit tests, 4 skipped, 0 failures. The ledger's newer entries pick `$(xcrun simctl list devices available \| grep -oE 'iPhone [0-9]+ Pro' \| head -1)` so they survive the next Xcode |
 | Native coverage | add `-enableCodeCoverage YES -resultBundlePath /tmp/cov.xcresult`, then `xcrun xccov view --report --only-targets /tmp/cov.xcresult` | app 48.4 %; `Views/` 34.4 % (was 30.2 % / 6.0 % before the UI test target — QUA-10) |
 | Built Info.plist | `plutil -p "$(find ~/Library/Developer/Xcode/DerivedData/Akashic-*/Build/Products -name Akashic.app -maxdepth 3 \| head -1)/Info.plist"` | see the trap below |
 | Web unit tests | `npx vitest --run` | **680 tests / 53 files**, ~6 s (measured 2026-07-28). The trail: 452 → 436 (LEG-12 deleted `workers/`) → 414 (LEG-15 deleted the dead `mapMatching`) → 462 → 473 (QUA-40's fixtures) → 566 (MAP-03) → 650 (MAP-02) → 680 (QUA-45/47/48). A FALL here has always been a deletion of dead code, not lost coverage — check `git log` before treating one as a regression. |
@@ -364,6 +364,18 @@ right: fix this file in the same commit.
   test you already deleted, even after touching the source — the binary in DerivedData is correct the
   whole time. `xcrun simctl uninstall no.akashic.app` fixes it. This is the likeliest explanation for
   any inexplicable "transient" test failure.
+- **`-only-testing:` with a name that is not a test CLASS runs zero tests and prints "0 failures".**
+  Measured 2026-12-01 on DIFF-19: the gate named `AkashicTests/PrintBookTests` — the *file* — whose
+  classes are `BookFormatTests`, `PrintBookRenderingTests` and so on. xcodebuild matched nothing,
+  reported `Executed 0 tests, with 0 failures`, and `grep -q "with 0 failures"` passed it in 16 s. Same
+  family as the pipeline trap at the top of this list: a check that only looks for the absence of failures cannot tell
+  "all passed" from "nothing ran". Name classes, and assert the count:
+  `test "$(grep -oE 'Executed [0-9]+ tests' log | tail -1 | grep -oE '[0-9]+')" -ge N`.
+- **`MKMapSnapshotter` can simply never answer.** Measured in one of four otherwise identical simulator
+  runs: no error, no callback, no MapKit thread doing anything, and the awaiting export suspended for
+  good. Every snapshot in the book export now goes through a bounded wrapper (`StoryPDFRenderer.snapshot`,
+  20 s) that cancels and degrades to the page's "no route" line. Any new `MKMapSnapshotter` use needs
+  the same, because a hung await looks exactly like slow work until someone waits long enough.
 - **A UI test that cannot find its element PASSES.** `XCUIElement.waitForExistence(for:)` returns a
   `Bool` that is trivially ignored, and a query that matches nothing taps nothing and asserts
   nothing. `AkashicUITests/Support` wraps every lookup in a `require(...)` that fails loudly, and

@@ -4078,6 +4078,289 @@
         "2026-07-28 STILL OPEN UNDERNEATH THIS: the owner's device could not download even over mobile data on build 103 — undiagnosed until the device log or the two discriminating answers arrive. The card's stall heartbeat makes that failure VISIBLE, but its cause is a separate hunt. Do not close DIFF-16 or this task on design alone.",
         "2026-07-28 OWNER DECISION FOLDED IN, pending his word: whether \"Download over Wi-Fi only\" gates on literal interfaceType == .wifi or keeps iOS's isExpensive semantics with honest copy. The card design works with either; state 1's copy changes one word."
       ]
+    },
+    {
+      "id": "DIFF-18",
+      "effort": 0.5,
+      "priority": 4,
+      "deps": [],
+      "track": "DIFF",
+      "status": "DONE",
+      "owner": false,
+      "title": "Day deep link: ?journey=<slug>&day=<n> opens that day on web and iOS, one builder, format pinned on both sides",
+      "done_when": "AppInfo.journeyURL(slug:day:) is the one builder (the share link is its day-less case); iOS parses `day` and selects the first camp with that dayNumber after the journey, ignoring a day that does not exist, also on cold launch and when the journey arrives by sync later; the web prefers an exact id/slug match over the old partial match; tests pin the literal URL string on both sides.",
+      "why": "The printed photo book (DIFF-19) carries a QR code per day, so this URL gets printed on paper and must keep resolving for decades: it is a frozen public contract from the day the first book is ordered. The web already read `day` but matched the journey by loose partial match, so `?journey=kilimanjaro` opened whichever of `kilimanjaro` and `kilimanjaro-2` came first; iOS read only `journey`, and a link that cold-launched the app was recorded before the globe existed, so its onChange never fired.",
+      "files": [
+        "apple/Akashic/App/AppInfo.swift",
+        "apple/Akashic/App/AkashicApp.swift",
+        "apple/Akashic/App/JourneyStore.swift",
+        "apple/Akashic/Views/Map/GlobeExperienceView.swift",
+        "apple/Akashic/Models/Domain.swift",
+        "apple/AkashicTests/UniversalLinkTests.swift",
+        "src/hooks/useTrekData.ts",
+        "src/hooks/useTrekData.test.ts"
+      ],
+      "verify": [
+        "npx vitest --run src/hooks/useTrekData.test.ts",
+        "cd apple && xcodegen generate",
+        "cd apple && xcodebuild -project Akashic.xcodeproj -scheme Akashic -configuration Debug -destination \"platform=iOS Simulator,name=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ Pro' | head -1)\" CODE_SIGNING_ALLOWED=NO -only-testing:AkashicTests/DayDeepLinkTests -only-testing:AkashicTests/UniversalLinkTests test > /tmp/diff18.log 2>&1 && grep -q \"with 0 failures\" /tmp/diff18.log",
+        "grep -q \"https://akashic.no/?journey=mount-kenya&day=3\" apple/AkashicTests/UniversalLinkTests.swift && grep -q \"?journey=mount-kenya&day=3\" src/hooks/useTrekData.test.ts"
+      ],
+      "claim": {
+        "agent": "claude-mac1",
+        "branch": "claude/project-thread-f0ju8v",
+        "at": "2026-12-01"
+      },
+      "verification": {
+        "at": "2026-12-01T21:56:50.779Z",
+        "head": "74bb5f5",
+        "ran": [
+          {
+            "command": "npx vitest --run src/hooks/useTrekData.test.ts",
+            "ok": true,
+            "ms": 700,
+            "status": 0,
+            "signal": null
+          },
+          {
+            "command": "cd apple && xcodegen generate",
+            "ok": true,
+            "ms": 46,
+            "status": 0,
+            "signal": null
+          },
+          {
+            "command": "cd apple && xcodebuild -project Akashic.xcodeproj -scheme Akashic -configuration Debug -destination \"platform=iOS Simulator,name=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ Pro' | head -1)\" CODE_SIGNING_ALLOWED=NO -only-testing:AkashicTests/DayDeepLinkTests -only-testing:AkashicTests/UniversalLinkTests test > /tmp/diff18.log 2>&1 && grep -q \"with 0 failures\" /tmp/diff18.log",
+            "ok": true,
+            "ms": 15178,
+            "status": 0,
+            "signal": null
+          },
+          {
+            "command": "grep -q \"https://akashic.no/?journey=mount-kenya&day=3\" apple/AkashicTests/UniversalLinkTests.swift && grep -q \"?journey=mount-kenya&day=3\" src/hooks/useTrekData.test.ts",
+            "ok": true,
+            "ms": 44,
+            "status": 0,
+            "signal": null
+          }
+        ],
+        "attested": []
+      },
+      "evidence": "AppInfo.journeyURL(slug:day:) is the one builder (showcaseURL delegates); AppInfo.JourneyLink parses it; GlobeExperienceView.resolvePendingSelection selects the journey then journey.campIndex(forDayNumber:), also on cold launch and on a later store reload. Web: parseJourneyLink (strict integer day) + findJourneyForLink (exact id/slug wins over partial). Literal 'https://akashic.no/?journey=mount-kenya&day=3' pinned in DayDeepLinkTests and useTrekData.test.ts. npx vitest --run: 702 pass; xcodebuild -only-testing:AkashicTests on iPhone 18 Pro (Xcode 27.1): 915 tests, 0 failures, 4 skipped; npm run prove on useTrekData.ts: 17 of 35 RED against HEAD, 35/35 GREEN. Device scan of a printed QR is DIFF-21."
+    },
+    {
+      "id": "DIFF-19",
+      "effort": 3,
+      "priority": 4,
+      "deps": [
+        "DIFF-07",
+        "DIFF-18"
+      ],
+      "track": "DIFF",
+      "status": "DONE",
+      "owner": false,
+      "title": "Print-ready book: trim sizes, 300 dpi from originals, PDF + one JPEG per page, optional day QR codes",
+      "done_when": "The book exports in A4 portrait, 300 x 300 mm square or A4 landscape, with optional 3 mm bleed; photos are drawn at 300 dpi for the trim size from originals fetched as needed, rendering page by page; the export yields the PDF and one sRGB JPEG per page at print size; a \"Links to the journey\" toggle adds a ~20 mm QR (CoreImage, no dependency) to the cover and each day opening, pointing at the DIFF-18 link, and with it off the book carries no trace of them; nb + en localised; tests cover pagination per format, QR decoding back to the exact URL, page-image count and pixel size.",
+      "why": "OWNER MANDATE (2026-12-01): a printed photo book of a journey as a Christmas gift, ordered 10 Dec. Built generically, not as a one-off. The existing PDF (DIFF-07) caps images at 1400 pt and is A4 only, which prints soft; consumer photo-book services (CEWE, Elitefoto) take a full-page image per page in their editors while their PDF routes need InDesign templates, so the vendor-neutral output is a JPEG per page plus the PDF. The \"no print pipeline\" decision stands: this exports files, it orders nothing. The book and the app must each work alone: every day page already carries its map, profile, stats, notes and photos on paper, and the QR is a bonus. It never publishes: a private journey's QR opens only for someone who already has the journey.",
+      "files": [
+        "apple/Akashic/Export/StoryBook.swift",
+        "apple/Akashic/Export/StoryPDFRenderer.swift",
+        "apple/Akashic/Export/StoryPageView.swift",
+        "apple/Akashic/Export/BookFormat.swift",
+        "apple/Akashic/Export/BookQRCode.swift",
+        "apple/Akashic/Export/BookPageImages.swift",
+        "apple/Akashic/Views/Export/JourneyExportSheet.swift",
+        "apple/Akashic/Views/Export/ExportScreenshotHarness.swift",
+        "apple/Akashic/Resources/Localizable.xcstrings",
+        "apple/AkashicTests/StoryBookTests.swift",
+        "apple/AkashicTests/PrintBookTests.swift",
+        "apple/Docs/book/**"
+      ],
+      "verify": [
+        "cd apple && xcodegen generate",
+        "cd apple && xcodebuild -project Akashic.xcodeproj -scheme Akashic -configuration Debug -destination \"platform=iOS Simulator,name=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ Pro' | head -1)\" CODE_SIGNING_ALLOWED=NO -only-testing:AkashicTests/BookFormatTests -only-testing:AkashicTests/BookQRCodeTests -only-testing:AkashicTests/PrintBookPaginationTests -only-testing:AkashicTests/PrintBookRenderingTests -only-testing:AkashicTests/BookExporterTests -only-testing:AkashicTests/StoryPaginationTests -only-testing:AkashicTests/StoryPDFRendererTests test > /tmp/diff19.log 2>&1 && grep -q \"with 0 failures\" /tmp/diff19.log && test \"$(grep -oE 'Executed [0-9]+ tests' /tmp/diff19.log | tail -1 | grep -oE '[0-9]+')\" -ge 37  # a class name that matches nothing runs ZERO tests and still prints \"0 failures\"",
+        "test \"$(ls apple/Docs/book/*.png | wc -l)\" -ge 4"
+      ],
+      "claim": {
+        "agent": "claude-mac1",
+        "branch": "claude/book-print-export",
+        "at": "2026-12-01"
+      },
+      "verification": {
+        "at": "2026-12-01T22:36:34.372Z",
+        "head": "4ced21e",
+        "ran": [
+          {
+            "command": "cd apple && xcodegen generate",
+            "ok": true,
+            "ms": 48,
+            "status": 0,
+            "signal": null
+          },
+          {
+            "command": "cd apple && xcodebuild -project Akashic.xcodeproj -scheme Akashic -configuration Debug -destination \"platform=iOS Simulator,name=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ Pro' | head -1)\" CODE_SIGNING_ALLOWED=NO -only-testing:AkashicTests/BookFormatTests -only-testing:AkashicTests/BookQRCodeTests -only-testing:AkashicTests/PrintBookPaginationTests -only-testing:AkashicTests/PrintBookRenderingTests -only-testing:AkashicTests/BookExporterTests -only-testing:AkashicTests/StoryPaginationTests -only-testing:AkashicTests/StoryPDFRendererTests test > /tmp/diff19.log 2>&1 && grep -q \"with 0 failures\" /tmp/diff19.log && test \"$(grep -oE 'Executed [0-9]+ tests' /tmp/diff19.log | tail -1 | grep -oE '[0-9]+')\" -ge 37  # a class name that matches nothing runs ZERO tests and still prints \"0 failures\"",
+            "ok": true,
+            "ms": 18197,
+            "status": 0,
+            "signal": null
+          },
+          {
+            "command": "test \"$(ls apple/Docs/book/*.png | wc -l)\" -ge 4",
+            "ok": true,
+            "ms": 23,
+            "status": 0,
+            "signal": null
+          }
+        ],
+        "attested": []
+      },
+      "evidence": "BookFormat (A4 portrait / 300x300 mm square / A4 landscape, optional 3 mm bleed, TrimBox+BleedBox in the PDF), photographs decoded per page for 300 dpi from originals (PhotoSource) instead of the 1400 pt cap, PDF streamed page by page plus one sRGB JPEG per page at trim+bleed (3614x3614 px for the square with bleed, 300 dpi tagged), optional QR (CoreImage, vector modules, ~20 mm, outer bottom corner) on the cover and each day page pointing at the DIFF-18 link. Day pages now carry their own map snapshot and elevation profile (they had neither). The book had no UI entry point; JourneyExportSheet gains a Photo book section. 34 nb strings incl. 5 DIFF-07 book strings that were never catalogued; every extracted key checked against .stringsdata. MKMapSnapshotter hung once in four runs, so snapshots are bounded (20 s). xcodebuild -only-testing:AkashicTests on iPhone 18 Pro: 938 tests, 0 failures; DIFF-19 gate 37 tests (the first gate named a file and ran 0, fixed). Samples in apple/Docs/book/. Print proof and QR scan from paper are DIFF-21."
+    },
+    {
+      "id": "DIFF-20",
+      "effort": 0.5,
+      "priority": 6,
+      "deps": [
+        "DIFF-18"
+      ],
+      "track": "DIFF",
+      "status": "DONE",
+      "owner": false,
+      "title": "Web: a link to a journey the visitor cannot see says \"this journey is private\" instead of a bare globe",
+      "done_when": "A signed-out visitor opening ?journey=<x> with no public match sees a plain card saying the journey is private, with the sign-in button and a hint to open it in the app; after sign-in the journey and the day in the URL are honoured.",
+      "why": "A printed day QR for a private journey lands a reader who is not signed in on a globe with nothing selected, which reads as a broken link in a gift book. The link itself must not change (DIFF-18 is frozen), so the page has to explain itself.",
+      "files": [
+        "src/hooks/useTrekData.ts",
+        "src/components/**",
+        "src/App.tsx",
+        "src/i18n/**"
+      ],
+      "verify": [
+        "npx vitest --run",
+        "npm run typecheck",
+        "npm run lint"
+      ],
+      "claim": {
+        "agent": "claude-mac1",
+        "branch": "claude/project-thread-f0ju8v",
+        "at": "2026-12-01"
+      },
+      "verification": {
+        "at": "2026-12-01T22:40:24.865Z",
+        "head": "4ced21e",
+        "ran": [
+          {
+            "command": "npx vitest --run",
+            "ok": true,
+            "ms": 2317,
+            "status": 0,
+            "signal": null
+          },
+          {
+            "command": "npm run typecheck",
+            "ok": true,
+            "ms": 1970,
+            "status": 0,
+            "signal": null
+          },
+          {
+            "command": "npm run lint",
+            "ok": true,
+            "ms": 2609,
+            "status": 0,
+            "signal": null
+          }
+        ],
+        "attested": []
+      },
+      "evidence": "useTrekData.unmatchedJourneySlug (computed, so it also fires on an empty showcase, where the selection effect returns early); PrivateJourneyNotice: signed-out -> 'This journey is private' + Sign in (AuthContext.requestSignIn opens the existing overlay) + 'open on an iPhone with Akashic'; signed-in -> 'not shared with you'. After sign-in AuthGuard reloads with the URL intact, so useTrekData opens the journey and the day as for any link. vitest 708 pass (6 new), typecheck clean, lint 0 errors / 14 warnings. Not checked in a real browser against CloudKit: signing in needs the owner's Apple ID."
+    },
+    {
+      "id": "DIFF-21",
+      "effort": 0.5,
+      "priority": 4,
+      "deps": [
+        "DIFF-19"
+      ],
+      "track": "DIFF",
+      "status": "TODO",
+      "owner": true,
+      "title": "Owner: proof the printed book on paper and scan a day QR on a device",
+      "done_when": "A book exported from the app has been uploaded to the chosen photo-book service and looks sharp in its preview (or on a proof print), and a day QR scanned with an iPhone opens that day in the app for the owner and in the browser for a signed-out reader.",
+      "why": "No simulator can judge print sharpness, colour on paper or whether a 20 mm QR scans off a printed page, and a Universal Link only routes into the app with the signed associated-domains entitlement on a device (SHIP-15). The order deadline for the Christmas book is 2026-12-10.",
+      "files": [],
+      "verify": [
+        "OWNER: upload the square-format page JPEGs to the photo-book service and check the preview for sharpness and crop at the bleed",
+        "OWNER: scan a printed (or on-screen) day QR with the iPhone camera and see the app open on that day"
+      ]
+    },
+    {
+      "id": "DIFF-22",
+      "effort": 2,
+      "priority": 3,
+      "deps": [
+        "DIFF-19"
+      ],
+      "track": "DIFF",
+      "status": "DONE",
+      "owner": false,
+      "title": "The book tells a story: chapters, an opening spread, one highlight spread, a closing page, varied photo pages",
+      "done_when": "For any journey the book opens with a cover and an opening spread (whole-journey map facing three headline numbers); each chapter (default one per day, consecutive days mergeable, a day off the route its own chapter) opens with its place, one sentence and one large hero photo with the numbers small in the margin, then the day itself with a map zoomed to that day's leg; one highlight spread (the highest point, or a chosen day) puts a full-bleed photo with no text facing the journey profile with the point marked; photo pages alternate full, half and grid layouts; the book closes with a calm photo, totals, \"who was there\" and a dedication; no printed label contradicts the day badge; choices (hero per chapter, highlight day, people, dedication) persist per journey so the book regenerates cleanly when photos are added. Samples rendered in nb.",
+      "why": "OWNER (2026-12-01 22:50): \"Viktig at boken forteller en historie og er bygget opp bra.\" The DIFF-19 book is mechanically print-ready but reads as a day-by-day template: every day the same page, a uniform grid, a fixture label (\"Day 2\") that contradicts the day badge (1), and a day map that shows the whole mountain with a dot. This is the book that will be ordered for Christmas on 2026-12-10, and the family will add photos from a relative's old phone later, so it must regenerate from the same choices.",
+      "files": [
+        "apple/Akashic/Export/StoryBook.swift",
+        "apple/Akashic/Export/StoryPDFRenderer.swift",
+        "apple/Akashic/Export/StoryPageView.swift",
+        "apple/Akashic/Export/BookFormat.swift",
+        "apple/Akashic/Export/BookPageImages.swift",
+        "apple/Akashic/Export/BookStory.swift",
+        "apple/Akashic/Views/Export/JourneyExportSheet.swift",
+        "apple/Akashic/Resources/Localizable.xcstrings",
+        "apple/AkashicTests/PrintBookTests.swift",
+        "apple/AkashicTests/StoryBookTests.swift",
+        "apple/Docs/book/**",
+        "apple/Akashic/Views/Export/BookChoicesView.swift"
+      ],
+      "verify": [
+        "cd apple && xcodegen generate",
+        "cd apple && xcodebuild -project Akashic.xcodeproj -scheme Akashic -configuration Debug -destination \"platform=iOS Simulator,name=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ Pro' | head -1)\" CODE_SIGNING_ALLOWED=NO -only-testing:AkashicTests/BookStoryTests -only-testing:AkashicTests/BookFormatTests -only-testing:AkashicTests/BookQRCodeTests -only-testing:AkashicTests/PrintBookPaginationTests -only-testing:AkashicTests/PrintBookRenderingTests -only-testing:AkashicTests/BookExporterTests -only-testing:AkashicTests/StoryPaginationTests -only-testing:AkashicTests/StoryPDFRendererTests test > /tmp/diff22.log 2>&1 && grep -q \"with 0 failures\" /tmp/diff22.log && test \"$(grep -oE 'Executed [0-9]+ tests' /tmp/diff22.log | tail -1 | grep -oE '[0-9]+')\" -ge 45",
+        "test \"$(ls apple/Docs/book/nb-*.png | wc -l)\" -ge 6"
+      ],
+      "claim": {
+        "agent": "claude-mac1",
+        "branch": "claude/book-print-export",
+        "at": "2026-12-01"
+      },
+      "verification": {
+        "at": "2026-12-01T23:11:24.942Z",
+        "head": "cea6e97",
+        "ran": [
+          {
+            "command": "cd apple && xcodegen generate",
+            "ok": true,
+            "ms": 48,
+            "status": 0,
+            "signal": null
+          },
+          {
+            "command": "cd apple && xcodebuild -project Akashic.xcodeproj -scheme Akashic -configuration Debug -destination \"platform=iOS Simulator,name=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ Pro' | head -1)\" CODE_SIGNING_ALLOWED=NO -only-testing:AkashicTests/BookStoryTests -only-testing:AkashicTests/BookFormatTests -only-testing:AkashicTests/BookQRCodeTests -only-testing:AkashicTests/PrintBookPaginationTests -only-testing:AkashicTests/PrintBookRenderingTests -only-testing:AkashicTests/BookExporterTests -only-testing:AkashicTests/StoryPaginationTests -only-testing:AkashicTests/StoryPDFRendererTests test > /tmp/diff22.log 2>&1 && grep -q \"with 0 failures\" /tmp/diff22.log && test \"$(grep -oE 'Executed [0-9]+ tests' /tmp/diff22.log | tail -1 | grep -oE '[0-9]+')\" -ge 45",
+            "ok": true,
+            "ms": 11857,
+            "status": 0,
+            "signal": null
+          },
+          {
+            "command": "test \"$(ls apple/Docs/book/nb-*.png | wc -l)\" -ge 6",
+            "ok": true,
+            "ms": 11,
+            "status": 0,
+            "signal": null
+          }
+        ],
+        "attested": []
+      },
+      "evidence": "BookStory: cover -> opening spread (route map with day numbers, facing distance/highest point/days + description) -> chapters (one per day; mergedDays joins consecutive on-route days; an off-route day is always its own) each opening with one large hero photo, the place and one sentence, numbers small in the margin, then the day with its map zoomed to its leg -> exactly one highlight spread (summit by default, or a picked day) with the photo on an even page facing the profile with the point marked -> photo pages in a 3/1/4/2 rhythm -> closing page with a calm photo, dedication, who was there, totals. Real dates from trip-day labels ('Day 2' under badge 1 now prints Friday 11 October 2024). isOnRoute measures to segments (vertex-only called a camp on a sparse route off-route). BookOptions Codable, saved per journey (BookOptionsStore); stale picks fall back; photos added later flow in. BookChoicesView in the export sheet. 14 nb strings, coverage checked via .stringsdata. Full unit suite 953 tests, 0 failures; DIFF-22 gate 52 tests. Samples nb + en in apple/Docs/book/.",
+      "resume": "2026-12-01 review follow-up: day count from the journey's dates (fixture stores 4 trek days, dates span 8); photos no camp claims (travel days, matcher trip-day numbers with no camp) get dated photo chapters or join the chapter covering their date, instead of being dropped; legs with < 6 points or > 40% off the recorded distance print a pin instead of a line and profile. 956 unit tests, 0 failures."
     }
   ]
 }

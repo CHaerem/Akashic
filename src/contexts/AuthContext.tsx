@@ -14,9 +14,14 @@ export interface AuthState {
     signedIn: boolean;
     /** True until the initial session probe resolves. */
     loading: boolean;
+    /**
+     * Open the family sign-in overlay. DIFF-20: a link to a private journey asks for it from its own
+     * card, so the visitor does not have to find the pill in the corner.
+     */
+    requestSignIn?: () => void;
 }
 
-export const AuthContext = createContext<AuthState>({ signedIn: false, loading: true });
+export const AuthContext = createContext<AuthState>({ signedIn: false, loading: true, requestSignIn: () => {} });
 
 /** Read the current signed-in state. Defaults to signed-out until AuthGuard resolves. */
 export function useAuth(): AuthState {

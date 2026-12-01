@@ -17,6 +17,11 @@ final class JourneyStore: ObservableObject {
     /// Set by `AkashicApp`'s `onContinueUserActivity` handler; a view observes it and clears it.
     @Published var pendingJourneySelection: String?
 
+    /// DIFF-18: the day (a camp's `dayNumber`) a deep link asked for, applied after the journey in
+    /// `pendingJourneySelection` is selected. Always written together with it — see
+    /// `requestJourneySelection(_:day:)` — so a day can never outlive the journey it belongs to.
+    @Published var pendingDaySelection: Int?
+
     /// True while a `NewJourneySheet` is on screen, from ANY of its three entry points (the list's
     /// "+", the globe's "+", or a `.gpx` opened from outside the app) — set/cleared by
     /// `NewJourneySheet` itself in `onAppear`/`onDisappear`. Each entry point owns its own private
@@ -65,9 +70,12 @@ final class JourneyStore: ObservableObject {
         journeys.first { $0.id == id }
     }
 
-    /// Record a Spotlight deep-link target (the map observes `pendingJourneySelection`).
-    func requestJourneySelection(_ journeyID: String) {
-        pendingJourneySelection = journeyID
+    /// Record a deep-link target — a Spotlight journey id or a link's slug, plus optionally a day
+    /// (the map observes `pendingJourneySelection`). The day is written first so an observer that
+    /// fires on the journey always sees the day that came with it.
+    func requestJourneySelection(_ journeyKey: String, day: Int? = nil) {
+        pendingDaySelection = day
+        pendingJourneySelection = journeyKey
     }
 
     // MARK: - Extras (Spotlight + widgets)

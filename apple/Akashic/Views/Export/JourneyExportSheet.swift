@@ -2,6 +2,9 @@ import SwiftUI
 
 /// "Export journey" sheet: builds the archive off the main actor, reports progress, then hands
 /// the file to the system share sheet (Files, AirDrop, Mail — wherever the user wants it).
+///
+/// DIFF-19: it also makes the photo book — a print-ready PDF and one image per page — which until
+/// then existed only in tests, with no way for a family to reach it.
 struct JourneyExportSheet: View {
     let journey: Journey
 
@@ -10,6 +13,22 @@ struct JourneyExportSheet: View {
 
     @State private var phase: Phase = .idle
     @State private var includePhotos = true
+
+    @State private var book = BookOptions(format: BookFormat(trim: .square300, bleed: true))
+    /// Whether `book` has been loaded from what this journey's last book saved (DIFF-22), so the
+    /// initial default is never written over the saved choices.
+    @State private var bookLoaded = false
+    @State private var bookPhase: BookPhase = .idle
+
+    private enum BookPhase {
+        case idle
+        case working(Double)
+        case done(BookExport)
+        case failed(String)
+    }
+
+    /// Choices for "Photos per day". nil = all of them.
+    private static let photoCaps: [Int?] = [nil, 4, 8, 12, 20]
 
     private enum Phase: Equatable {
         case idle
@@ -93,6 +112,10 @@ struct JourneyExportSheet: View {
                 } footer: {
                     Text("A .zip containing route.gpx, journey.json and the photos. Everything opens without Akashic.")
                 }
+
+                // Below the archive, not above it: SHIP-03's store screenshot shows this sheet at the
+                // medium detent and is about the archive's "no lock-in" line.
+                bookSection
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background.ignoresSafeArea())
@@ -101,6 +124,15 @@ struct JourneyExportSheet: View {
             // Block interactive swipe-dismiss while the archive is being built, matching the
             // disabled Done button. (finding #8.)
             .interactiveDismissDisabled(isWorking)
+            // DIFF-22: the book's choices are this journey's, kept on this device, so making the book
+            // again after more photographs arrive starts from where the family left it.
+            .task {
+                if let saved = BookOptionsStore.load(journeyID: journey.id) { book = saved }
+                bookLoaded = true
+            }
+            .onChange(of: book) { _, options in
+                if bookLoaded { BookOptionsStore.save(options, journeyID: journey.id) }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }.tint(Theme.accentText)
@@ -110,7 +142,135 @@ struct JourneyExportSheet: View {
         }
     }
 
-    private var isWorking: Bool { if case .working = phase { return true } else { return false } }
+    private var isWorking: Bool {
+        if case .working = phase { return true }
+        if case .working = bookPhase { return true }
+        return false
+    }
+
+    // MARK: - Photo book (DIFF-19)
+
+    @ViewBuilder
+    private var bookSection: some View {
+        Section {
+            Picker("Format", selection: $book.format.trim) {
+                ForEach(BookFormat.Trim.allCases) { trim in
+                    Text(trim.label).tag(trim)
+                }
+            }
+            .disabled(isWorking)
+            Toggle("Bleed (3 mm)", isOn: $book.format.bleed)
+                .disabled(isWorking)
+                .accessibilityHint("Adds 3 millimetres on every side for the print service to trim away")
+            Toggle("Links to the journey", isOn: $book.includeLinks)
+                .disabled(isWorking)
+                .accessibilityHint("Prints a small QR code on the cover and on each day")
+            NavigationLink {
+                BookChoicesView(journey: journey, options: $book)
+                    .environmentObject(store)
+            } label: {
+                Label("Story", systemImage: "text.book.closed")
+            }
+            .disabled(isWorking)
+            Picker("Photos per day", selection: $book.maxPhotosPerDay) {
+                ForEach(Self.photoCaps, id: \.self) { cap in
+                    if let cap { Text("Up to \(cap)").tag(cap as Int?) } else { Text("All").tag(nil as Int?) }
+                }
+            }
+            .disabled(isWorking)
+
+            switch bookPhase {
+            case .idle:
+                Button {
+                    Task { await runBook() }
+                } label: {
+                    Label("Create photo book", systemImage: "book.closed")
+                }
+                .disabled(isWorking)
+
+            case .working(let fraction):
+                VStack(alignment: .leading, spacing: 8) {
+                    ProgressView(value: fraction)
+                    Text("Making the book…")
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Making the photo book")
+                .accessibilityValue(Text("\(Int((fraction * 100).rounded())) percent"))
+
+            case .done(let export):
+                ShareLink(item: export.pdfURL) {
+                    Label("Save or share the PDF", systemImage: "doc.richtext")
+                }
+                ShareLink(item: export.pagesArchiveURL) {
+                    Label("Save or share the page images", systemImage: "photo.stack")
+                }
+                .accessibilityHint("A zip with one JPEG per page, for a photo-book service's editor")
+                Text("\(export.pageCount) pages, 300 dpi")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                Button("Make another") { bookPhase = .idle }
+
+            case .failed(let message):
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.warning)
+                Button("Try again") { bookPhase = .idle }
+                    .accessibilityLabel("Try making the book again")
+            }
+        } header: {
+            Text("Photo book")
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("A PDF, and one image per page for photo-book services that build the book in their own editor. Every day carries its own map, profile, words and photos, so the book needs no phone. Your choices are kept, so you can make it again when more photos arrive.")
+                if book.includeLinks {
+                    Text("Each code opens the journey in Akashic for people who already have it — you, and family you share it with. Nothing is published.")
+                }
+                if book.format.bleed {
+                    Text("Bleed adds 3 mm on every side for the printer to cut away. Turn it off for a PDF to read on screen.")
+                }
+            }
+        }
+    }
+
+    private func runBook() async {
+        bookPhase = .working(0)
+        let grouped = store.photosByDay(forJourneyID: journey.id)
+        let all = store.photos(forJourneyID: journey.id)
+        let hero = all.first(where: \.isHero) ?? all.first(where: { !$0.isVideo })
+
+        // Only the photographs the book will print are fetched: pagination decides, then the
+        // originals for exactly those are streamed to the device (MAPPING §13).
+        // Unassigned photographs (travel days without a camp) are part of the story too (DIFF-22).
+        let pages = StoryPagination.pages(journey: journey, photosByDay: grouped.byDay,
+                                          heroPhotoID: hero?.id, options: book, unassigned: grouped.unassigned)
+        let needed = Set(StoryPagination.referencedPhotoIDs(pages))
+        var byDay = grouped.byDay
+        var unassigned = grouped.unassigned
+        var heroPhoto = hero
+        if let fetcher = store.mediaFetcher, !needed.isEmpty {
+            await fetcher.prefetchOriginals(for: all.filter { needed.contains($0.id) })
+            let refreshed = Dictionary(store.photos(forJourneyID: journey.id).map { ($0.id, $0) },
+                                       uniquingKeysWith: { a, _ in a })
+            byDay = byDay.mapValues { $0.map { refreshed[$0.id] ?? $0 } }
+            unassigned = unassigned.map { refreshed[$0.id] ?? $0 }
+            heroPhoto = hero.map { refreshed[$0.id] ?? $0 }
+        }
+
+        do {
+            let workspace = try ExportWorkspace.make()
+            let export = try await BookExporter.export(journey: journey, photosByDay: byDay,
+                                                       heroPhoto: heroPhoto, options: book,
+                                                       unassigned: unassigned,
+                                                       into: workspace) { fraction in
+                bookPhase = .working(fraction)
+            }
+            bookPhase = .done(export)
+        } catch {
+            bookPhase = .failed(error.localizedDescription)
+        }
+    }
 
     private func runExport() async {
         phase = .working(0)
