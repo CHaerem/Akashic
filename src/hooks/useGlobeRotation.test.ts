@@ -10,14 +10,14 @@
  * 6. Recenter stops rotation and can select first journey
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 
 // Test the rotation scheduling logic in isolation
 describe('Globe rotation scheduling logic', () => {
     let isRotationScheduledRef: { current: boolean };
     let rotationTimerRef: { current: ReturnType<typeof setTimeout> | null };
-    let startRotation: ReturnType<typeof vi.fn>;
-    let stopRotation: ReturnType<typeof vi.fn>;
+    let startRotation: Mock<(...args: unknown[]) => unknown>;
+    let stopRotation: Mock<(...args: unknown[]) => unknown>;
 
     beforeEach(() => {
         vi.useFakeTimers();
@@ -228,15 +228,15 @@ describe('Globe rotation scheduling logic', () => {
 // Test the rotation animation logic
 describe('Globe rotation animation', () => {
     let mockMap: {
-        getCenter: ReturnType<typeof vi.fn>;
-        setCenter: ReturnType<typeof vi.fn>;
-        getCanvas: ReturnType<typeof vi.fn>;
+        getCenter: Mock<(...args: unknown[]) => unknown>;
+        setCenter: Mock<(...args: unknown[]) => unknown>;
+        getCanvas: Mock<(...args: unknown[]) => unknown>;
     };
     let rotationAnimationRef: { current: number | null };
     let interactionListenerRef: { current: (() => void) | null };
     let mockCanvas: {
-        addEventListener: ReturnType<typeof vi.fn>;
-        removeEventListener: ReturnType<typeof vi.fn>;
+        addEventListener: Mock<(...args: unknown[]) => unknown>;
+        removeEventListener: Mock<(...args: unknown[]) => unknown>;
     };
 
     beforeEach(() => {
