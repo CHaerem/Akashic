@@ -4835,6 +4835,17 @@
         }
       }
     },
+    "More photos": {
+      "comment": "Photo book: title of a chapter of photographs that carry no date.",
+      "localizations": {
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flere bilder"
+          }
+        }
+      }
+    },
     "Move day %lld earlier": {
       "comment": "New journey: accessibility label for the up chevron on a day row.",
       "localizations": {

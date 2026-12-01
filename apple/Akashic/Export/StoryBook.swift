@@ -185,9 +185,10 @@ enum StoryPagination {
                       photosByDay: [Int: [Photo]],
                       heroPhotoID: String?,
                       options: BookOptions,
+                      unassigned: [Photo] = [],
                       formatter: StoryFormatting = StoryFormatting()) -> [StoryPage] {
         BookStory(journey: journey, photosByDay: photosByDay, heroPhotoID: heroPhotoID,
-                  options: options, formatter: formatter).pages()
+                  options: options, formatter: formatter, unassigned: unassigned).pages()
     }
 
     /// The stretch of route walked on `camp`'s day: from the previous camp's route vertex to this
@@ -203,7 +204,30 @@ enum StoryPagination {
         let seg = MapGeoMath.daySegment(dayIndex: index, camps: journey.camps, route: route)
         let lo = min(seg.startIndex, seg.endIndex), hi = max(seg.startIndex, seg.endIndex)
         guard route.indices.contains(lo), route.indices.contains(hi) else { return [] }
-        return Array(route[lo ... hi]).filter { $0.count >= 2 }
+        let segment = Array(route[lo ... hi]).filter { $0.count >= 2 }
+        return isTrustworthy(segment, for: camp) ? segment : []
+    }
+
+    /// Fewest route points a printed leg may be drawn from.
+    static let minimumLegPoints = 6
+    /// How far a leg's own length may stray from the day's recorded distance before the leg is
+    /// judged wrong rather than merely approximate.
+    static let legLengthTolerance = 0.4
+
+    /// Whether a leg's geometry is good enough to print as a map line and a profile. A handful of
+    /// points, or a length far from the day's own distance, draws straight strokes and a profile
+    /// that contradicts the number printed beside it — measured on the demo journey's day 3: 4
+    /// points and 2.4 km against a recorded 7 km. A book cannot be corrected after printing, so such
+    /// a day shows where it was (a pin on the route) instead of a leg that looks wrong.
+    static func isTrustworthy(_ segment: [RouteCoordinate], for camp: Camp) -> Bool {
+        guard segment.count >= minimumLegPoints else { return false }
+        guard camp.dayDistance > 0 else { return true }
+        var length = 0.0
+        for i in 1 ..< segment.count {
+            length += ExtendedStatsCalculator.distanceKm(lat1: segment[i - 1][1], lon1: segment[i - 1][0],
+                                                         lat2: segment[i][1], lon2: segment[i][0])
+        }
+        return abs(length - camp.dayDistance) / camp.dayDistance <= legLengthTolerance
     }
 
     /// Every photo id the paginated book will draw, in page order — so the caller knows exactly
@@ -271,7 +295,7 @@ struct StoryFormatting {
         var totals: [(String, String)] = []
         // Every one of these is optional on `Journey`, and a book that prints "0 km" for a journey
         // whose distance was never computed is worse than one that omits the row.
-        if let days = journey.totalDays, days > 0 {
+        if let days = journeyDays(journey) {
             totals.append((String(localized: "Days",
                                   comment: "Story book totals: how many days the journey lasted."),
                            "\(days)"))
@@ -308,7 +332,7 @@ extension StoryFormatting {
                                        label: String(localized: "Highest point",
                                                      comment: "Story book totals: the journey's highest elevation.")))
         }
-        if let days = journey.totalDays ?? (journey.stats.duration > 0 ? journey.stats.duration : nil), days > 0 {
+        if let days = journeyDays(journey) {
             figures.append(StoryFigure(value: "\(days)",
                                        label: String(localized: "Days",
                                                      comment: "Story book totals: how many days the journey lasted.")))
@@ -374,6 +398,20 @@ extension StoryFormatting {
     /// as it is; with no label the camp's own `dayNumber` is the trip day. Anything else unreadable is
     /// left out rather than printed.
     func dateLabel(_ camps: [Camp], journey: Journey) -> String? {
+        guard let dates = dates(camps, journey: journey), let first = dates.min(), let last = dates.max() else {
+            return nil
+        }
+        if Self.utc.isDate(first, inSameDayAs: last) {
+            let f = DateFormatter()
+            f.setLocalizedDateFormatFromTemplate("EEEEdMMMMyyyy")
+            f.timeZone = TimeZone(identifier: "UTC")
+            return f.string(from: first)
+        }
+        return Formatters.dateRange(DateOnly.string(from: first), DateOnly.string(from: last))
+    }
+
+    /// The calendar days the camps were on, by the rules of `dateLabel`; nil when none is known.
+    func dates(_ camps: [Camp], journey: Journey) -> [Date]? {
         guard let start = DateOnly.date(from: journey.dateStarted) else { return nil }
         var dates: [Date] = []
         for camp in camps {
@@ -388,14 +426,37 @@ extension StoryFormatting {
                 dates.append(d)
             }
         }
-        guard let first = dates.min(), let last = dates.max() else { return nil }
-        if Self.utc.isDate(first, inSameDayAs: last) {
-            let f = DateFormatter()
-            f.setLocalizedDateFormatFromTemplate("EEEEdMMMMyyyy")
-            f.timeZone = TimeZone(identifier: "UTC")
-            return f.string(from: first)
+        return dates.isEmpty ? nil : dates
+    }
+
+    /// How many days the journey lasted. The dates win over a stored count: the demo journey stores
+    /// 4 (its trek days) while running 10–17 October with a safari after it, and a book printing
+    /// "4 days" above "10–17 Oct" contradicts itself on its own page.
+    func journeyDays(_ journey: Journey) -> Int? {
+        if let start = DateOnly.date(from: journey.dateStarted), let end = DateOnly.date(from: journey.dateEnded),
+           let span = Self.utc.dateComponents([.day], from: start, to: end).day, span >= 0 {
+            return span + 1
         }
-        return Formatters.dateRange(DateOnly.string(from: first), DateOnly.string(from: last))
+        if let days = journey.totalDays, days > 0 { return days }
+        return journey.stats.duration > 0 ? journey.stats.duration : nil
+    }
+
+    /// The calendar day a photograph was taken, from its ISO-8601 `takenAt`.
+    static func day(of photo: Photo) -> Date? {
+        guard let taken = photo.takenAt else { return nil }
+        let parsed = ISO8601Shared.date(from: taken) ?? DateOnly.date(from: String(taken.prefix(10)))
+        return parsed.map { utc.startOfDay(for: $0) }
+    }
+
+    /// The title of a chapter of photographs only: its date, or "More photos" when undated.
+    func photosOnlyTitle(_ date: Date?) -> String {
+        guard let date else {
+            return String(localized: "More photos", comment: "Photo book: title of a chapter of photographs that carry no date.")
+        }
+        let f = DateFormatter()
+        f.setLocalizedDateFormatFromTemplate("EEEEdMMMMyyyy")
+        f.timeZone = TimeZone(identifier: "UTC")
+        return f.string(from: date)
     }
 
     /// "Day 2" → (2, 2); "Day 6-7" → (6, 7); "Day 5 (PM)" → (5, 5). nil when the label is not one.
@@ -417,7 +478,7 @@ extension StoryFormatting {
         return camp.elevation > 0 ? "\(camp.name) · \(Formatters.meters(camp.elevation))" : camp.name
     }
 
-    private static let utc: Calendar = {
+    static let utc: Calendar = {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "UTC")!
         return c

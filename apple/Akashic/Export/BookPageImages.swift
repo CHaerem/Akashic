@@ -150,10 +150,11 @@ enum BookExporter {
                        photosByDay: [Int: [Photo]],
                        heroPhoto: Photo?,
                        options: BookOptions,
+                       unassigned: [Photo] = [],
                        into workspace: URL,
                        progress: @escaping (Double) -> Void = { _ in }) async throws -> BookExport {
         let pages = StoryPagination.pages(journey: journey, photosByDay: photosByDay,
-                                          heroPhotoID: heroPhoto?.id, options: options)
+                                          heroPhotoID: heroPhoto?.id, options: options, unassigned: unassigned)
         // A cover, a map and a colophon around no days is not a book.
         guard pages.contains(where: { if case .dayOpening = $0 { return true } else { return false } }) else {
             throw BookExportError.empty
@@ -164,7 +165,7 @@ enum BookExporter {
                                                           format: options.format)
         progress(0.1)
         let photos = StoryPDFRenderer.PhotoSource(
-            photos: photosByDay.values.flatMap { $0 } + [heroPhoto].compactMap { $0 })
+            photos: photosByDay.values.flatMap { $0 } + unassigned + [heroPhoto].compactMap { $0 })
 
         let base = safeFileName(journey.name)
         let pdfURL = workspace.appendingPathComponent("\(base).pdf")

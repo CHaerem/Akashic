@@ -330,10 +330,21 @@ final class PrintBookSampleTests: XCTestCase {
         options.dedication = norwegian ? "Til mamma – som alltid ville høre om turen."
                                        : "For Mum — who always wanted to hear about the trip."
 
+        // Two placeholder photographs no camp claims, as a family's travel days produce: the book
+        // gives the arrival day a chapter of its own and puts the journey home last.
+        var travel: [Photo] = []
+        for (id, taken) in [("sample-arrival", "2024-10-10T10:00:00Z"), ("sample-home", "2024-10-17T16:00:00Z")] {
+            var p = try XCTUnwrap(photosByDay.values.flatMap { $0 }.first)
+            p.id = id
+            p.takenAt = taken
+            p.caption = nil
+            p.localOriginalPath = Bundle.main.url(forResource: "demo-kilimanjaro-summit", withExtension: "jpg")?.path
+            travel.append(p)
+        }
         let pages = StoryPagination.pages(journey: journey, photosByDay: photosByDay,
-                                          heroPhotoID: hero.id, options: options)
+                                          heroPhotoID: hero.id, options: options, unassigned: travel)
         let resolved = await StoryPDFRenderer.resolveMaps(pages: pages, journey: journey, format: options.format)
-        let source = StoryPDFRenderer.PhotoSource(photos: photosByDay.values.flatMap { $0 } + [hero])
+        let source = StoryPDFRenderer.PhotoSource(photos: photosByDay.values.flatMap { $0 } + travel + [hero])
 
         func render(_ index: Int) throws -> CGImage {
             let pageResolved = StoryPDFRenderer.pageResolved(resolved, for: pages[index], format: options.format,
@@ -350,6 +361,13 @@ final class PrintBookSampleTests: XCTestCase {
         if let i = first({ if case let .chapterOpening(c) = $0 { return c.dayNumbers == [3] } else { return false } }) {
             singles.append((i, "chapter-opening"))
             singles.append((i + 1, "the-day"))
+        }
+        if let i = first({ if case let .chapterOpening(c) = $0 { return c.dayNumbers.isEmpty } else { return false } }) {
+            singles.append((i, "travel-day"))
+        }
+        if let i = first({ if case let .dayOpening(d) = $0 { return d.name.hasPrefix("Safari") } else { return false } }) {
+            singles.append((i - 1, "safari-chapter"))
+            singles.append((i, "safari-day"))
         }
         if let i = first({ if case .highlightPhoto = $0 { return true } else { return false } }) {
             spreads.append((i, "highlight-spread"))
@@ -731,6 +749,60 @@ final class BookStoryTests: XCTestCase {
         XCTAssertEqual(StoryFormatting.tripDays("Day 5 (PM)").map { [$0.0, $0.1] }, [5, 5])
         XCTAssertEqual(StoryFormatting.tripDays("Dag 3").map { [$0.0, $0.1] }, [3, 3])
         XCTAssertNil(StoryFormatting.tripDays("Summit morning"))
+    }
+
+    // MARK: The whole journey (coordinator review, 2026-12-01)
+
+    private func dated(_ id: String, _ takenAt: String?) -> Photo {
+        Photo(id: id, journeyId: "J", waypointId: nil, url: "", thumbnailURL: nil, caption: nil,
+              coordinates: nil, takenAt: takenAt, isHero: false, sortOrder: 500)
+    }
+
+    /// The demo journey stores 4 days (its trek) but runs 10–17 October with a safari after it. The
+    /// book prints the dates right under the count, so the count comes from the dates: 8.
+    func testTheDayCountComesFromTheDates() throws {
+        let journey = try kenya()
+        XCTAssertEqual(journey.totalDays, 4, "the stored count, as the fixture has it")
+        let pages = pages(journey, photos(journey))
+        guard case let .overview(overview) = pages[2], case let .colophon(colophon) = pages.last else { return XCTFail() }
+        let days = String(localized: "Days")
+        XCTAssertEqual(overview.headline.first { $0.label == days }?.value, "8")
+        XCTAssertEqual(colophon.totals.first { $0.label == days }?.value, "8")
+    }
+
+    /// Photographs no camp claims are part of the journey: a travel-day photograph gets a chapter of
+    /// its own at its place in time; one inside a chapter's dates joins that chapter. Before, the
+    /// book dropped them silently.
+    func testPhotographsWithoutACampAreToldInTheirPlaceInTime() throws {
+        let journey = try kenya()
+        var byDay = photos(journey)
+        byDay[7] = [dated("matcher-day-7", nil)]                      // trip day 7 = 16 Oct, inside the safari
+        let unassigned = [dated("arrival", "2024-10-10T09:30:00Z"),   // before the trek starts (11 Oct)
+                          dated("safari", "2024-10-16T07:00:00Z"),    // the safari chapter covers 15–16 Oct
+                          dated("flight-home", "2024-10-17T18:00:00Z")]
+        let pages = StoryPagination.pages(journey: journey, photosByDay: byDay, heroPhotoID: nil,
+                                          options: BookOptions(), unassigned: unassigned)
+        let opened = chapters(pages)
+        XCTAssertEqual(opened.first?.dayNumbers, [], "the arrival day opens the story")
+        XCTAssertEqual(opened.first?.heroPhotoID, "arrival")
+        XCTAssertTrue(opened.first?.title.contains("2024") ?? false, "a dated title: \(opened.first?.title ?? "")")
+        XCTAssertEqual(opened.last?.heroPhotoID, "flight-home", "the journey home closes it")
+        XCTAssertEqual(opened.map { $0.dayNumbers }, [[], [1], [2], [3], [4], [5], []])
+        let drawn = Set(pages.flatMap(StoryPagination.photoIDs(on:)))
+        XCTAssertTrue(drawn.isSuperset(of: ["arrival", "safari", "flight-home", "matcher-day-7"]), "none dropped")
+    }
+
+    /// The demo's day 3 leg is 4 route points and 2.4 km against a recorded 7 km. Printed, that is
+    /// three straight strokes and a profile contradicting the number beside it, so the leg is left
+    /// out and the day shows where it was instead. A well-drawn leg is untouched.
+    func testACoarseLegIsNotPrinted() throws {
+        let journey = try kenya()
+        let legs = Dictionary(uniqueKeysWithValues: pages(journey, photos(journey)).compactMap { page -> (String, Int)? in
+            if case let .dayOpening(day) = page { return (day.name, day.routeSegment.count) } else { return nil }
+        })
+        XCTAssertEqual(legs["Lake Michaelson Camp"], 0, "coarse: hidden")
+        XCTAssertGreaterThanOrEqual(legs["Sirimon Gate (Finish)"] ?? 0, StoryPagination.minimumLegPoints, "detailed: kept")
+        XCTAssertEqual(legs["Safari: Saruni Basecamp"], 0, "off the route: no leg at all")
     }
 
     // MARK: Saved choices

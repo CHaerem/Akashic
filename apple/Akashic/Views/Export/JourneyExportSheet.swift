@@ -242,16 +242,19 @@ struct JourneyExportSheet: View {
 
         // Only the photographs the book will print are fetched: pagination decides, then the
         // originals for exactly those are streamed to the device (MAPPING §13).
+        // Unassigned photographs (travel days without a camp) are part of the story too (DIFF-22).
         let pages = StoryPagination.pages(journey: journey, photosByDay: grouped.byDay,
-                                          heroPhotoID: hero?.id, options: book)
+                                          heroPhotoID: hero?.id, options: book, unassigned: grouped.unassigned)
         let needed = Set(StoryPagination.referencedPhotoIDs(pages))
         var byDay = grouped.byDay
+        var unassigned = grouped.unassigned
         var heroPhoto = hero
         if let fetcher = store.mediaFetcher, !needed.isEmpty {
             await fetcher.prefetchOriginals(for: all.filter { needed.contains($0.id) })
             let refreshed = Dictionary(store.photos(forJourneyID: journey.id).map { ($0.id, $0) },
                                        uniquingKeysWith: { a, _ in a })
             byDay = byDay.mapValues { $0.map { refreshed[$0.id] ?? $0 } }
+            unassigned = unassigned.map { refreshed[$0.id] ?? $0 }
             heroPhoto = hero.map { refreshed[$0.id] ?? $0 }
         }
 
@@ -259,6 +262,7 @@ struct JourneyExportSheet: View {
             let workspace = try ExportWorkspace.make()
             let export = try await BookExporter.export(journey: journey, photosByDay: byDay,
                                                        heroPhoto: heroPhoto, options: book,
+                                                       unassigned: unassigned,
                                                        into: workspace) { fraction in
                 bookPhase = .working(fraction)
             }

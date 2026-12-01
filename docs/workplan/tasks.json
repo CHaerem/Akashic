@@ -4332,34 +4332,35 @@
         "at": "2026-12-01"
       },
       "verification": {
-        "at": "2026-12-01T23:03:37.838Z",
-        "head": "6d0985d",
+        "at": "2026-12-01T23:11:24.942Z",
+        "head": "cea6e97",
         "ran": [
           {
             "command": "cd apple && xcodegen generate",
             "ok": true,
-            "ms": 47,
+            "ms": 48,
             "status": 0,
             "signal": null
           },
           {
             "command": "cd apple && xcodebuild -project Akashic.xcodeproj -scheme Akashic -configuration Debug -destination \"platform=iOS Simulator,name=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ Pro' | head -1)\" CODE_SIGNING_ALLOWED=NO -only-testing:AkashicTests/BookStoryTests -only-testing:AkashicTests/BookFormatTests -only-testing:AkashicTests/BookQRCodeTests -only-testing:AkashicTests/PrintBookPaginationTests -only-testing:AkashicTests/PrintBookRenderingTests -only-testing:AkashicTests/BookExporterTests -only-testing:AkashicTests/StoryPaginationTests -only-testing:AkashicTests/StoryPDFRendererTests test > /tmp/diff22.log 2>&1 && grep -q \"with 0 failures\" /tmp/diff22.log && test \"$(grep -oE 'Executed [0-9]+ tests' /tmp/diff22.log | tail -1 | grep -oE '[0-9]+')\" -ge 45",
             "ok": true,
-            "ms": 8912,
+            "ms": 11857,
             "status": 0,
             "signal": null
           },
           {
             "command": "test \"$(ls apple/Docs/book/nb-*.png | wc -l)\" -ge 6",
             "ok": true,
-            "ms": 12,
+            "ms": 11,
             "status": 0,
             "signal": null
           }
         ],
         "attested": []
       },
-      "evidence": "BookStory: cover -> opening spread (route map with day numbers, facing distance/highest point/days + description) -> chapters (one per day; mergedDays joins consecutive on-route days; an off-route day is always its own) each opening with one large hero photo, the place and one sentence, numbers small in the margin, then the day with its map zoomed to its leg -> exactly one highlight spread (summit by default, or a picked day) with the photo on an even page facing the profile with the point marked -> photo pages in a 3/1/4/2 rhythm -> closing page with a calm photo, dedication, who was there, totals. Real dates from trip-day labels ('Day 2' under badge 1 now prints Friday 11 October 2024). isOnRoute measures to segments (vertex-only called a camp on a sparse route off-route). BookOptions Codable, saved per journey (BookOptionsStore); stale picks fall back; photos added later flow in. BookChoicesView in the export sheet. 14 nb strings, coverage checked via .stringsdata. Full unit suite 953 tests, 0 failures; DIFF-22 gate 52 tests. Samples nb + en in apple/Docs/book/."
+      "evidence": "BookStory: cover -> opening spread (route map with day numbers, facing distance/highest point/days + description) -> chapters (one per day; mergedDays joins consecutive on-route days; an off-route day is always its own) each opening with one large hero photo, the place and one sentence, numbers small in the margin, then the day with its map zoomed to its leg -> exactly one highlight spread (summit by default, or a picked day) with the photo on an even page facing the profile with the point marked -> photo pages in a 3/1/4/2 rhythm -> closing page with a calm photo, dedication, who was there, totals. Real dates from trip-day labels ('Day 2' under badge 1 now prints Friday 11 October 2024). isOnRoute measures to segments (vertex-only called a camp on a sparse route off-route). BookOptions Codable, saved per journey (BookOptionsStore); stale picks fall back; photos added later flow in. BookChoicesView in the export sheet. 14 nb strings, coverage checked via .stringsdata. Full unit suite 953 tests, 0 failures; DIFF-22 gate 52 tests. Samples nb + en in apple/Docs/book/.",
+      "resume": "2026-12-01 review follow-up: day count from the journey's dates (fixture stores 4 trek days, dates span 8); photos no camp claims (travel days, matcher trip-day numbers with no camp) get dated photo chapters or join the chapter covering their date, instead of being dropped; legs with < 6 points or > 40% off the recorded distance print a pin instead of a line and profile. 956 unit tests, 0 failures."
     }
   ]
 }

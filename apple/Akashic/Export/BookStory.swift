@@ -30,6 +30,10 @@ struct BookStory {
     let heroPhotoID: String?
     let options: BookOptions
     let formatter: StoryFormatting
+    /// Photographs no day claimed (`PhotoDayMatcher`'s "unassigned"): typically the travel days
+    /// either side of a trek, which have no camp. They are part of the journey, so the book keeps
+    /// them — see `chapters()`.
+    var unassigned: [Photo] = []
 
     /// A camp is on the route when it lies within this distance of it. A trek's camps sit on the
     /// track; a safari lodge two hundred kilometres away does not, and gets a chapter of its own.
@@ -68,10 +72,61 @@ struct BookStory {
         var dayNumbers: [Int]
         var camps: [Camp]
         var offRoute: Bool
+        /// Photographs that belong here by date but to no day number of it (see `chapters()`).
+        var extraPhotos: [Photo] = []
+        /// For a chapter of photographs only: their date; nil when they carry none.
+        var date: Date? = nil
+
+        /// A day with no camp — a travel day, or photographs that could not be dated — told in
+        /// photographs alone.
+        var isPhotosOnly: Bool { camps.isEmpty }
     }
 
-    /// Days grouped into chapters, in day order.
+    /// Days grouped into chapters, in day order, with the journey's photographs that no camp claims
+    /// placed by date.
+    ///
+    /// Measured on the demo journey, and the reason this exists: `PhotoDayMatcher` reads "day N" as
+    /// trip day N, so a photograph from a travel day can land on a day number no camp has, or on no
+    /// day at all — and the book used to drop both silently. A trip of 10–17 October with camps on
+    /// five of those days is still an eight-day story. Such photographs join the chapter whose dates
+    /// cover them, or get a chapter of their own at their place in time.
     func chapters() -> [Chapter] {
+        var chapters = campChapters()
+        let campDays = Set(journey.camps.map(\.dayNumber))
+        let start = DateOnly.date(from: journey.dateStarted)
+
+        // Photographs on a day number no camp has (the matcher's trip-day guess), and photographs no
+        // day claimed: grouped by calendar day.
+        var orphans = photosByDay.filter { !campDays.contains($0.key) }.flatMap { day, photos in
+            photos.map { (photo: $0, fallback: start.flatMap { StoryFormatting.utc.date(byAdding: .day, value: day - 1, to: $0) }) }
+        }
+        orphans += unassigned.map { (photo: $0, fallback: nil) }
+        var byDate: [Date?: [Photo]] = [:]
+        for orphan in orphans where !orphan.photo.isVideo {
+            let date = StoryFormatting.day(of: orphan.photo) ?? orphan.fallback
+            byDate[date, default: []].append(orphan.photo)
+        }
+
+        let ranges = chapters.map { formatter.dates($0.camps, journey: journey) }
+        for (date, photos) in byDate {
+            if let date, let i = ranges.firstIndex(where: { r in r.map { $0.min()! ... $0.max()! }?.contains(date) ?? false }) {
+                chapters[i].extraPhotos += photos
+                continue
+            }
+            let chapter = Chapter(dayNumbers: [], camps: [], offRoute: true, extraPhotos: photos, date: date)
+            // In time order among the day chapters; undated photographs close the story.
+            let at = date.flatMap { d in
+                chapters.firstIndex { c in
+                    (c.isPhotosOnly ? c.date : formatter.dates(c.camps, journey: journey)?.min()).map { $0 > d } ?? false
+                }
+            } ?? chapters.count
+            chapters.insert(chapter, at: at)
+        }
+        return chapters
+    }
+
+    /// The camps' days grouped into chapters, in day order.
+    private func campChapters() -> [Chapter] {
         let route = journey.route.coordinates
         let days = Dictionary(grouping: journey.camps, by: \.dayNumber)
         var chapters: [Chapter] = []
@@ -92,10 +147,11 @@ struct BookStory {
     /// A chapter's photographs, videos left out, in `sortOrder` — which already carries DIFF-04's
     /// best-of when the family accepted it — and capped per day when asked.
     func photos(for chapter: Chapter) -> [Photo] {
-        chapter.dayNumbers.flatMap { day -> [Photo] in
-            let sorted = (photosByDay[day] ?? []).filter { !$0.isVideo }.sorted { $0.sortOrder < $1.sortOrder }
+        let cap = { (photos: [Photo]) -> [Photo] in
+            let sorted = photos.filter { !$0.isVideo }.sorted { $0.sortOrder < $1.sortOrder }
             return options.maxPhotosPerDay.map { Array(sorted.prefix($0)) } ?? sorted
         }
+        return chapter.dayNumbers.flatMap { cap(photosByDay[$0] ?? []) } + cap(chapter.extraPhotos)
     }
 
     /// The day the highlight spread is about: the family's pick, else the day whose camp stands
@@ -145,6 +201,12 @@ struct BookStory {
 
             let first = chapter.camps.first
             let sentence = first.map { formatter.firstSentence($0.notes) } ?? ""
+            if chapter.isPhotosOnly {
+                // A day without a camp: its date as the title, its photographs, nothing invented.
+                pages.append(.chapterOpening(StoryChapter(
+                    dayNumbers: [], title: formatter.photosOnlyTitle(chapter.date), sentence: "",
+                    dateLabel: nil, heroPhotoID: hero?.id, figures: [], link: nil)))
+            } else {
             pages.append(.chapterOpening(StoryChapter(
                 dayNumbers: chapter.dayNumbers,
                 title: formatter.chapterTitle(chapter.camps),
@@ -153,6 +215,7 @@ struct BookStory {
                 heroPhotoID: hero?.id,
                 figures: formatter.chapterFigures(chapter.camps),
                 link: chapter.dayNumbers.first.flatMap { link($0) })))
+            }
 
             for (index, camp) in chapter.camps.enumerated() {
                 // The chapter opening carries the first day's code; a later day in a merged chapter
@@ -175,7 +238,8 @@ struct BookStory {
             while !queue.isEmpty {
                 let count = min(StoryPagination.photoRhythm[rhythm % StoryPagination.photoRhythm.count], queue.count)
                 rhythm += 1
-                photoPages.append(.photos(dayNumber: chapter.dayNumbers[0], photoIDs: queue.prefix(count).map(\.id)))
+                // 0 = a chapter of photographs only, whose pages carry no day label.
+                photoPages.append(.photos(dayNumber: chapter.dayNumbers.first ?? 0, photoIDs: queue.prefix(count).map(\.id)))
                 queue.removeFirst(count)
             }
 

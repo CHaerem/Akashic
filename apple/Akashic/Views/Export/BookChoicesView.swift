@@ -44,7 +44,8 @@ struct BookChoicesView: View {
             }
 
             Section {
-                ForEach(Array(story.chapters().enumerated()), id: \.offset) { _, chapter in
+                // Chapters of photographs only (travel days without a camp) have no choices to make.
+                ForEach(Array(story.chapters().filter { !$0.isPhotosOnly }.enumerated()), id: \.offset) { _, chapter in
                     chapterRow(chapter)
                 }
             } header: {

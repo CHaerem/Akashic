@@ -221,10 +221,13 @@ struct StoryPageView: View {
     private func chapterPage(_ chapter: StoryChapter) -> some View {
         let hero = chapter.heroPhotoID.flatMap { resolved.images[$0] }
         let words = VStack(alignment: .leading, spacing: gap * 1.4) {
-            (dayBadge(chapter.dayNumbers) + (chapter.dateLabel.map { Text(verbatim: "  ·  ") + Text($0) } ?? Text(verbatim: "")))
-                .font(.system(size: type(10), weight: .semibold))
-                .tracking(1.3).textCase(.uppercase)
-                .foregroundStyle(Self.accent)
+            // A chapter of photographs only has no day number; its date is its title.
+            if !chapter.dayNumbers.isEmpty {
+                (dayBadge(chapter.dayNumbers) + (chapter.dateLabel.map { Text(verbatim: "  ·  ") + Text($0) } ?? Text(verbatim: "")))
+                    .font(.system(size: type(10), weight: .semibold))
+                    .tracking(1.3).textCase(.uppercase)
+                    .foregroundStyle(Self.accent)
+            }
             Text(chapter.title)
                 .font(.system(size: type(32), weight: .semibold, design: .serif))
                 .foregroundStyle(Self.ink)
@@ -416,7 +419,7 @@ struct StoryPageView: View {
     private func photoPage(dayNumber: Int, ids: [String]) -> some View {
         let photos = ids.compactMap { id in resolved.images[id].map { (id: id, image: $0) } }
         return VStack(alignment: .leading, spacing: gap) {
-            smallCaps(Text("Day \(dayNumber)"))
+            if dayNumber > 0 { smallCaps(Text("Day \(dayNumber)")) }
             GeometryReader { geo in
                 photoLayout(photos.map(\.image), in: geo.size)
             }
